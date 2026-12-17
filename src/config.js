@@ -33,11 +33,11 @@ export const CONFIG = {
   net: {
     peerjsVersion: '1.5.5', // vendored UMD build: vendor/peerjs-1.5.5.min.js
     protocol: 1, // wire protocol version — both peers must match
-    appVersion: '3.0.0', // shown to the other player + checked on connect
+    appVersion: '3.1.0', // shown to the other player + checked on connect
     // Release build id. MUST be bumped together with version.json, sw.js
     // (APP_VERSION + BUILD_ID) and package.json on every deploy; peers on a
     // different build refuse each other with VERSION MISMATCH. Verified by tests.
-    build: '2026-12-17.1',
+    build: '2026-12-18.1',
     roomPrefix: 'ah3v3-', // PeerJS peer id = roomPrefix + 5-char room code
     codeLength: 5,
     codeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // no look-alikes (no 0/O, 1/I/L)
@@ -81,17 +81,17 @@ export const CONFIG = {
     heightScale: 0.42, // logical px of lift per world z unit
     depthFactor: 0.625 / (220 / 760), // 2.1591: world-y velocity per screen-y speed
     camMinX: -70, // left goal net back is visible at the left camera limit
-    camMaxX: 966, // = length - visibleWidth + goalDepth = 1920 - 1024 + 70
+    camMaxX: 326, // = length - visibleWidth + goalDepth = 1280 - 1024 + 70
     lookAheadTime: 0.24,
     lookAheadMax: 150,
     followStiffness: 13,
     followDamping: 7.6,
-    menuCamX: 440,
-    kickoffCamX: 448, // length / 2 - visibleWidth / 2
+    menuCamX: 120, // kickoffCamX - 8: centred menu preview
+    kickoffCamX: 128, // length / 2 - visibleWidth / 2
   },
 
   pitch: {
-    length: 1920, // goal-to-goal distance (1.875 screens of playable pitch)
+    length: 1280, // goal-to-goal distance (2/3 of the old 1920 = 1.25 screens of playable pitch)
     depth: 760,
     goalCenterY: 380,
     goalHalfWidth: 140, // mouth spans y 240..520 (280 world units, 81 logical px)
@@ -227,7 +227,7 @@ export const CONFIG = {
     gkDiveDuration: 0.38,
     gkDiveSpeed: 295,
     gkDiveDecelFactor: 0.42, // fraction of gkAccel used to slow a dive
-    gkMaxRushX: 100,
+    gkMaxRushX: 70,
     gkHoldProtectRadius: 30,
     gkFollowDepth: 0.62,
 
@@ -270,15 +270,19 @@ export const CONFIG = {
     hard: { reaction: 0.075, aimError: 0.035, passError: 0.025, label: 'HARD' },
     teammate: { reaction: 0.18, aimError: 0.0, passError: 0.0, label: 'TEAMMATE' },
 
-    // Shared decision values (identical for every difficulty)
-    shotRange: 205, // logical px from goal centre
-    longShotRange: 250,
-    closeShotRange: 110,
-    pressureRadius: 32, // logical px
+    // Shared decision values (identical for every difficulty). Long-range
+    // values were retuned for the shorter 1280 pitch: a naive 2/3 scale made
+    // the AI pass around the box and get swept up by the keeper, so shooting
+    // and passing ranges are slightly more eager so the CPU still shoots from
+    // range. Local radii (pressure/tackle/lane) are unchanged.
+    shotRange: 190, // logical px from goal centre (retuned for 1280 pitch)
+    longShotRange: 230, // (retuned for 1280 pitch)
+    closeShotRange: 100, // (retuned for 1280 pitch)
+    pressureRadius: 32, // logical px (local)
     passCooldownMin: 0.85,
     passCooldownMax: 1.4,
     passMinDistance: 22,
-    passMaxDistance: 265,
+    passMaxDistance: 177, // (pitch-scaled)
     dribbleLead: 6,
     tackleRange: 15.5, // logical px to ball/opponent when tackling
     tackleThreatRange: 26,
@@ -288,30 +292,32 @@ export const CONFIG = {
     keeperRushMargin: 8,
     shot: {
       chargeBase: 0.5,
-      chargePerLogical: 0.0032,
+      chargePerLogical: 0.0028, // retuned with shotRange so a max-range shot still reaches ~full charge
       chargeMax: 0.98,
       pressureChargePenalty: 0.1,
       laneBlockDist: 26, // logical px an opponent must be from the shot line to count as blocking
     },
+    // X ranges are world units from the team's own goal line and were scaled
+    // by 2/3 (1920 → 1280) with the shorter pitch; depth (y) values unchanged.
     formation: {
-      defMin: 185,
-      defMax: 830,
-      midMin: 350,
-      midMax: 1200,
-      fwdMin: 550,
-      fwdMax: 1550,
+      defMin: 123,
+      defMax: 553,
+      midMin: 233,
+      midMax: 800,
+      fwdMin: 367,
+      fwdMax: 1033,
       defYCenterPull: 0.38,
       fwdYOffset: 92,
       midYSwitch: 135,
       midYPull: 0.16,
       fwdYPull: 0.22,
-      attackPushDef: 30,
-      attackPushMid: 75,
-      attackPushFwd: 120,
-      defendDropDef: 60,
-      defendDropMid: 65,
-      defendDropFwd: 35,
-      spacingMin: 62, // logical px between teammates' formation targets
+      attackPushDef: 20,
+      attackPushMid: 50,
+      attackPushFwd: 80,
+      defendDropDef: 40,
+      defendDropMid: 43,
+      defendDropFwd: 23,
+      spacingMin: 62, // logical px between teammates' formation targets (local, unchanged)
       maxRunDistance: 10,
     },
   },

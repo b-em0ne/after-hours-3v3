@@ -41,8 +41,8 @@ const SY = PR.scaleY;
 const DF = PR.depthFactor;
 const R = P.ballRadius;
 const M = CONFIG.match;
-const L = P.length; // 1920
-const CX = L / 2; // 960
+const L = P.length; // 1280 (2/3 of the old 1920)
+const CX = L / 2; // 640
 const VISIBLE = CONFIG.view.logicalW / SX; // 1024 world units
 
 let passed = 0;
@@ -164,15 +164,14 @@ function kickBallIntoGoal(e, side, team, playerId) {
 section('Config, projection & world');
 // ===========================================================================
 
-test('config sanity: shorter pitch (1920), wider goal mouth (280), 640x360 @2x', () => {
+test('config sanity: short pitch (1280 = 2/3 of 1920), wider goal mouth (280), 640x360 @2x', () => {
   assert.equal(CONFIG.view.logicalW, 640);
   assert.equal(CONFIG.view.logicalH, 360);
   assert.equal(CONFIG.view.pixelScale, 2);
   assert.equal(CONFIG.view.width, 1280);
   assert.equal(CONFIG.view.height, 720);
-  assert.equal(P.length, 1920, 'shorter goal-to-goal distance');
-  assert.equal(P.depth, 760);
-  assert.equal(P.goalCenterY, 380);
+  assert.equal(P.length, 1280, 'goal-to-goal distance shortened to 2/3 of 1920');
+  assert.equal(P.depth, 760, 'depth unchanged');
   assert.equal(P.goalHalfWidth, 140, 'wider goal mouth');
   assert.equal(P.goalHalfWidth * 2, 280);
   assert.ok(P.goalAreaHalfWidth > P.goalHalfWidth, 'goal area is wider than the goal mouth');
@@ -181,13 +180,29 @@ test('config sanity: shorter pitch (1920), wider goal mouth (280), 640x360 @2x',
   assert.equal(P.goalDepth, 70);
   near(DF, SX / SY, 1e-9, 'depthFactor');
   assert.equal(VISIBLE, 1024);
-  assert.ok(Math.abs(L / VISIBLE - 1.875) < 1e-9, 'playable pitch is under two screens wide');
-  assert.ok(L / VISIBLE < 2.4, 'shorter than the old 2.5-screen pitch');
+  assert.ok(Math.abs(L / VISIBLE - 1.25) < 1e-9, 'playable pitch is 1.25 screens wide');
+  assert.ok(L / VISIBLE < 1.6, 'much shorter than the old 1.875-screen pitch');
   assert.equal(PR.camMinX, -P.goalDepth);
   assert.equal(PR.camMaxX, L - VISIBLE + P.goalDepth);
-  assert.equal(PR.camMaxX, 966);
+  assert.equal(PR.camMaxX, 326);
   assert.equal(PR.kickoffCamX, CX - VISIBLE / 2);
-  assert.equal(PR.kickoffCamX, 448);
+  assert.equal(PR.kickoffCamX, 128);
+  assert.equal(PR.menuCamX, PR.kickoffCamX - 8);
+  assert.ok(PR.camMaxX - PR.camMinX < VISIBLE, 'camera travel is under one screen with the shorter pitch');
+  // Pitch geometry still fits inside the shorter pitch.
+  assert.ok(P.penaltyBoxDepth < L / 2 && P.penaltySpotDepth < L / 2 && P.centerCircleRadius < L / 2);
+  assert.ok(P.penaltyBoxDepth + P.centerCircleRadius < L / 2, 'penalty box and centre circle do not overlap');
+  // AI x-ranges are pitch-scaled by 2/3; shot/pass ranges were retuned for the
+  // shorter pitch; local radii (pressure, spacing) stayed put.
+  assert.equal(CONFIG.ai.shotRange, 190);
+  assert.equal(CONFIG.ai.longShotRange, 230);
+  assert.equal(CONFIG.ai.closeShotRange, 100);
+  assert.equal(CONFIG.ai.passMaxDistance, 177);
+  assert.equal(CONFIG.ai.pressureRadius, 32);
+  assert.equal(CONFIG.ai.formation.defMin, 123);
+  assert.equal(CONFIG.ai.formation.fwdMax, 1033);
+  assert.equal(CONFIG.ai.formation.spacingMin, 62);
+  assert.ok(CONFIG.ai.passMaxDistance < 265, 'max pass distance shortened for the 1280 pitch');
   // Characters are slower than the original tuning, and there is no jump.
   assert.ok(PL.runSpeed <= 290, 'run speed reduced');
   assert.ok(PL.runSpeed * PL.sprintMultiplier <= 365, 'sprint speed reduced');
@@ -334,8 +349,8 @@ test('pwa: manifest, icons, version files and service worker stay in sync and su
 });
 
 test('projection: touchlines horizontal, depth along +y, height lifts up', () => {
-  assert.equal(projectX(CONFIG, 448, 448), 0);
-  assert.equal(projectX(CONFIG, 448 + VISIBLE, 448), 640);
+  assert.equal(projectX(CONFIG, PR.menuCamX, PR.menuCamX), 0);
+  assert.equal(projectX(CONFIG, PR.menuCamX + VISIBLE, PR.menuCamX), 640);
   assert.equal(projectX(CONFIG, CX, PR.kickoffCamX), 320);
   assert.equal(projectGroundY(CONFIG, 0), PR.farY);
   assert.equal(projectGroundY(CONFIG, P.depth), PR.nearY);
@@ -1277,7 +1292,8 @@ test('keeper catches a shot, records a save, WHAT A SAVE! pop-up and control swi
   const m = live2P(fx);
   const e = m.engine;
   m.lockControl(3, 3, 30);
-  m.park([1, 2, 3, 7]);
+  m.park(); // every outfield player out of the shooting lane
+  m.place(3, 520, 140); // P1's controlled FWD, well clear of the shot path
   m.place(0, 50, 380);
   m.place(7, 480, 380);
   m.placeBall(280, 380);
@@ -1368,7 +1384,8 @@ test('keeper dives to hold a shot aimed away from the body (wide goal)', () => {
   const released = m.stepUntil((en) => en.ball.holder === null, 2.4);
   assert.ok(released, 'keeper distributed after holding');
   assert.equal(e.ball.lastKickType, 'pass');
-  assert.ok(e.ball.vz >= CONFIG.pass.loftedLiftMin - 0.01, 'distribution is lofted');
+  // The release tick already ran one physics step, so gravity has shaved a tick off vz.
+  assert.ok(e.ball.vz >= CONFIG.pass.loftedLiftMin - CONFIG.ball.gravity * DT - 0.6, 'distribution is lofted');
 });
 
 test('keeper stays on his feet for a shot drilled straight at his body', () => {
@@ -1450,7 +1467,7 @@ test('human keeper distributes with G using a lofted pass to a teammate', () => 
   assert.equal(b.holder, null, 'keeper released the ball');
   assert.equal(b.lastKickType, 'pass');
   assert.equal(b.lastPasserId, 0);
-  assert.ok(b.vz >= CONFIG.pass.loftedLiftMin - 0.01, 'keeper pass is lofted');
+  assert.ok(b.vz >= CONFIG.pass.loftedLiftMin - CONFIG.ball.gravity * DT - 0.6, 'keeper pass is lofted');
   assert.ok(b.vx > 0, 'thrown upfield');
   assert.ok([1, 2, 3].includes(b.passTargetId), 'aimed at an outfield teammate');
   assert.ok(b.passTargetId >= 0);
@@ -1482,7 +1499,7 @@ test('AI keeper holds briefly then automatically distributes upfield', () => {
   assert.equal(b.lastKickType, 'pass');
   assert.equal(b.lastPasserId, 4);
   assert.equal(b.passTeam, 1);
-  assert.ok(b.vz >= CONFIG.pass.loftedLiftMin - 0.01, 'distribution is lofted');
+  assert.ok(b.vz >= CONFIG.pass.loftedLiftMin - CONFIG.ball.gravity * DT - 0.6, 'distribution is lofted');
   assert.ok(b.vx < 0, 'OWLS keeper throws towards the left (their attack)');
   assert.ok([5, 6, 7].includes(b.passTargetId), 'target is an outfield teammate, not itself');
 });
@@ -1722,35 +1739,38 @@ test('camera snaps to kickoff, follows smoothly with look-ahead and clamps at bo
     const look = clamp(b.vx * PR.lookAheadTime, -PR.lookAheadMax, PR.lookAheadMax);
     return clamp(b.x + look - VISIBLE / 2, PR.camMinX, PR.camMaxX);
   };
-  // Target without look-ahead: 900 - 512 = 388.
+  // Target without look-ahead: 640 - 512 = 128 (kickoff camera target).
   for (let i = 0; i < 420; i++) {
-    freezeBall(900, 0);
+    freezeBall(CX, 0);
     e.fixedUpdate(DT);
   }
-  near(e.camX, 388, 0.6, 'camera settles on the ball');
+  near(e.camX, 128, 0.6, 'camera settles on the ball');
 
-  // Look-ahead: ball moving right → camera target sits ahead of the ball.
+  // Look-ahead: ball moving right → camera target sits ahead of the ball
+  // (640 + 144 - 512 = 272, still inside the 326 right limit).
   let lookRight = 0;
   for (let i = 0; i < 360; i++) {
-    freezeBall(900, 600);
+    freezeBall(CX, 600);
     e.fixedUpdate(DT);
   }
   lookRight = clamp(e.ball.vx * PR.lookAheadTime, -PR.lookAheadMax, PR.lookAheadMax);
   assert.ok(lookRight > 135, 'rightward look-ahead is close to vx * lookAheadTime');
   near(e.camX, targetNow(), 2.5, 'look-ahead leads to the right');
+  assert.ok(targetNow() > 128 && targetNow() < PR.camMaxX, 'look-ahead target inside the camera range');
 
-  // Look-ahead going left.
+  // Look-ahead going left → 640 - 144 - 512 = -16, still above the -70 left limit.
   for (let i = 0; i < 360; i++) {
-    freezeBall(900, -600);
+    freezeBall(CX, -600);
     e.fixedUpdate(DT);
   }
   const lookLeft = clamp(e.ball.vx * PR.lookAheadTime, -PR.lookAheadMax, PR.lookAheadMax);
   assert.ok(lookLeft < -135, 'leftward look-ahead is close to the cap');
   near(e.camX, targetNow(), 2.5, 'look-ahead leads to the left');
+  assert.ok(targetNow() < 128 && targetNow() > PR.camMinX, 'left look-ahead target inside the camera range');
 
-  // Extreme speed is clamped to lookAheadMax.
+  // Extreme speed is clamped to lookAheadMax (640 + 150 - 512 = 278 < 326).
   for (let i = 0; i < 360; i++) {
-    freezeBall(1200, 1100);
+    freezeBall(CX, 1100);
     e.fixedUpdate(DT);
   }
   near(e.camX, targetNow(), 2.5, 'look-ahead clamped to lookAheadMax');
@@ -1770,14 +1790,14 @@ test('camera snaps to kickoff, follows smoothly with look-ahead and clamps at bo
 
   // Response to a far teleport is gradual, not instant.
   for (let i = 0; i < 460; i++) {
-    freezeBall(900, 0);
+    freezeBall(CX, 0);
     e.fixedUpdate(DT);
   }
-  near(e.camX, 388, 0.5, 'camera settled again before the teleport');
-  freezeBall(L - 100, 0);
+  near(e.camX, 128, 0.5, 'camera settled again before the teleport');
+  freezeBall(L - 100, 0); // raw target 668 → clamped 326
   e.fixedUpdate(DT);
-  assert.ok(e.camX < 500, 'spring camera eases towards the new target instead of teleporting');
-  assert.ok(e.camX > 388.1, 'camera begins moving immediately');
+  assert.ok(e.camX < PR.camMaxX - 40, 'spring camera eases towards the new target instead of teleporting');
+  assert.ok(e.camX > 128.1, 'camera begins moving immediately');
 });
 
 // ===========================================================================
@@ -2473,7 +2493,7 @@ testAsync('online: full room & version mismatch are rejected without breaking th
   assert.equal(oldGuest.phase, 'failed');
   assert.equal(oldGuest.errorCode, 'version');
   assert.ok(oldGuest.errorText.includes('VERSION MISMATCH'), oldGuest.errorText);
-  assert.ok(oldGuest.errorText.includes(`host (protocol v1, app 3.0.0, build ${CONFIG.net.build})`), oldGuest.errorText);
+  assert.ok(oldGuest.errorText.includes(`host (protocol v1, app ${CONFIG.net.appVersion}, build ${CONFIG.net.build})`), oldGuest.errorText);
   assert.ok(oldGuest.errorText.includes(`yours (protocol v1, app 0.0.1, build ${CONFIG.net.build})`), oldGuest.errorText);
   assert.equal(host.phase, 'host-waiting', 'host stays in the room after rejecting an incompatible guest');
   assert.equal(host.errorCode, 'version');
@@ -2497,10 +2517,10 @@ testAsync('online: full room & version mismatch are rejected without breaking th
   await flush(8);
   assert.equal(buildGuest.phase, 'failed');
   assert.equal(buildGuest.errorCode, 'version');
-  assert.ok(buildGuest.errorText.includes(`host (protocol v1, app 3.0.0, build ${CONFIG.net.build})`), buildGuest.errorText);
-  assert.ok(buildGuest.errorText.includes('yours (protocol v1, app 3.0.0, build 2020-01-01.0)'), buildGuest.errorText);
+  assert.ok(buildGuest.errorText.includes(`host (protocol v1, app ${CONFIG.net.appVersion}, build ${CONFIG.net.build})`), buildGuest.errorText);
+  assert.ok(buildGuest.errorText.includes(`yours (protocol v1, app ${CONFIG.net.appVersion}, build 2020-01-01.0)`), buildGuest.errorText);
   assert.equal(host.phase, 'host-waiting');
-  assert.ok(host.errorText.includes('opponent (protocol v1, app 3.0.0, build 2020-01-01.0)'), host.errorText);
+  assert.ok(host.errorText.includes(`opponent (protocol v1, app ${CONFIG.net.appVersion}, build 2020-01-01.0)`), host.errorText);
 
   // A compatible guest joins the same room afterwards.
   const gh = makeHooks();

@@ -207,18 +207,19 @@ export class TeamAI {
       else if (poss < 0) progT -= F.defendDropFwd * press;
     }
 
-    // Attacking runs and defensive shape relative to the ball
+    // Attacking runs and defensive shape relative to the ball (world-x offsets
+    // scaled by 2/3 for the 1280-long pitch).
     if (poss > 0.5) {
-      if (p.role === 'FWD') progT = Math.max(progT, prog + 200);
-      else if (p.role === 'MID') progT = Math.max(progT, prog + 45);
+      if (p.role === 'FWD') progT = Math.max(progT, prog + 133);
+      else if (p.role === 'MID') progT = Math.max(progT, prog + 30);
     } else if (poss < -0.5) {
-      if (p.role === 'DEF') progT = Math.min(progT, Math.max(145, prog - 108));
-      else if (p.role === 'MID') progT = Math.min(progT, Math.max(245, prog - 32));
+      if (p.role === 'DEF') progT = Math.min(progT, Math.max(97, prog - 72));
+      else if (p.role === 'MID') progT = Math.min(progT, Math.max(163, prog - 21));
     }
 
     // Limits: never stand in our own goal area; attackers stay a stride from the goal line
-    const minProg = p.role === 'DEF' ? 112 : p.role === 'MID' ? 195 : 262;
-    const maxProg = p.role === 'FWD' ? L - 105 : p.role === 'MID' ? L - 150 : L - 330;
+    const minProg = p.role === 'DEF' ? 75 : p.role === 'MID' ? 130 : 175;
+    const maxProg = p.role === 'FWD' ? L - 70 : p.role === 'MID' ? L - 100 : L - 220;
     progT = clamp(progT, minProg, maxProg);
     let tx = ownX + d * progT;
     let ty = clamp(y, 100, D - 100);
@@ -255,7 +256,7 @@ export class TeamAI {
       }
     }
     ty = clamp(ty, 100, D - 100);
-    tx = clamp(tx, PL.marginX + 60, L - PL.marginX - 60);
+    tx = clamp(tx, PL.marginX + 40, L - PL.marginX - 40);
     p.homeX = tx;
     p.homeY = ty;
   }
@@ -277,7 +278,7 @@ export class TeamAI {
       const d = this.engine.attackDir(this.team);
       const goalX = this.engine.targetGoalX(this.team);
       const gy = P.goalCenterY;
-      let tx = goalX - d * 46;
+      let tx = goalX - d * 31;
       let ty = gym(gy, p, ball);
       // steer around the nearest opponent
       let nearest = null;
@@ -296,10 +297,10 @@ export class TeamAI {
         ty += side * away;
       }
       // if very close to the goal line and still not shooting, curl toward a better angle
-      if (Math.abs(goalX - p.x) < 68) {
-        ty = gy + (p.y >= gy ? 46 : -46);
+      if (Math.abs(goalX - p.x) < 45) {
+        ty = gy + (p.y >= gy ? 31 : -31);
       }
-      p.chaseX = clamp(tx, PL.marginX + 40, P.length - PL.marginX - 40);
+      p.chaseX = clamp(tx, PL.marginX + 27, P.length - PL.marginX - 27);
       p.chaseY = clamp(ty, 92, D - 92);
       return;
     }

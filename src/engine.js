@@ -277,11 +277,14 @@ export class MatchEngine {
     for (let team = 0; team < 2; team++) {
       const d = this.attackDir(team);
       const ownX = this.ownGoalX(team);
+      // Kickoff shape scaled to the 1280-long pitch (DEF/MID/FWD offsets and
+      // the FWD's distance from the centre spot are 2/3 of the old 1920 values;
+      // the keeper stays just off its line).
       const xs = [
         ownX + d * 38 + (team === 1 ? 4 : 0), // GK a little off the line
-        ownX + d * 318,
-        ownX + d * 590,
-        cx - d * (team === kickoffTeam ? 66 : 175),
+        ownX + d * 212,
+        ownX + d * 392,
+        cx - d * (team === kickoffTeam ? 44 : 117),
       ];
       const ys = [
         cy,
@@ -645,9 +648,9 @@ export class MatchEngine {
       }
       score -= risk;
 
-      // Distance preference
+      // Distance preference (long-pass threshold scaled to the 1280 pitch)
       if (d < 28) score -= (28 - d) * 0.022;
-      if (d > 190) score -= (d - 190) * 0.014;
+      if (d > 127) score -= (d - 127) * 0.014;
       if (d > A.passMaxDistance) score -= (d - A.passMaxDistance) * 0.06;
 
       // Goalkeeper is only considered when a human explicitly aims back at
