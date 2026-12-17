@@ -1,0 +1,12 @@
+# dependencies / tooling
+node_modules/
+
+# logs & local scratch
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# local environment
+.env
+.env.*

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="description" content="After Hours 3v3 — a 2.5D arcade street football game for the neighbourhood pitch at dusk.">
+  <title>After Hours 3v3 — Street Football</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' shape-rendering='crispEdges'%3E%3Crect width='64' height='64' fill='%23101226'/%3E%3Crect x='10' y='10' width='44' height='44' fill='%23fff3d6'/%3E%3Crect x='22' y='22' width='20' height='20' fill='%23101226'/%3E%3Crect x='26' y='26' width='12' height='12' fill='%23fff3d6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="stage" aria-label="After Hours 3v3 street football">
+    <canvas id="game" width="1280" height="720" aria-label="Pixel-art street football pitch"></canvas>
+    <div id="ui">
+
+      <!-- ============================== HUD ============================== -->
+      <div id="hud" class="hidden" aria-hidden="true">
+        <div class="hud-top">
+          <div class="hud-chip"><span class="chip-key">ESC</span> Pause <span class="chip-sep">/</span> <span class="chip-key">F3</span> Debug</div>
+          <div class="hud-chip hud-mode" id="hud-mode">1P vs CPU · MEDIUM</div>
+        </div>
+        <div class="hud-ping hidden" id="hud-ping"><span class="ping-dot"></span>PING <b id="hud-ping-ms">--</b> ms</div>
+
+        <div class="scoreboard" aria-label="Scoreboard">
+          <div class="team-block team-p1">
+            <div class="team-badge" id="p1-badge">P1</div>
+            <div class="team-text">
+              <div class="team-name">CORNER KINGS</div>
+              <div class="team-sub"><span class="role-chip" id="p1-role">FWD</span><span class="stamina-label">STAMINA</span><div class="stamina-bar"><div class="stamina-fill" id="p1-stamina"></div></div></div>
+            </div>
+            <div class="score" id="score-p1">0</div>
+          </div>
+
+          <div class="clock" id="clock">
+            <div class="clock-time" id="clock-time">2:00</div>
+            <div class="clock-label" id="clock-label">2 MINUTE MATCH</div>
+          </div>
+
+          <div class="team-block team-p2">
+            <div class="score" id="score-p2">0</div>
+            <div class="team-text">
+              <div class="team-name">NIGHT OWLS</div>
+              <div class="team-sub"><div class="stamina-bar"><div class="stamina-fill" id="p2-stamina"></div></div><span class="stamina-label">STAMINA</span><span class="role-chip" id="p2-role">FWD</span></div>
+            </div>
+            <div class="team-badge" id="p2-badge">CPU</div>
+          </div>
+        </div>
+
+        <div class="power-meter power-p1" id="power-p1">
+          <div class="power-head"><span id="p1-power-label">P1 · CORNER KINGS</span><span class="power-hint" id="p1-power-hint">HOLD F TO SHOOT · G PASS</span></div>
+          <div class="power-bar"><div class="power-fill" id="p1-power-fill"></div><div class="power-ticks"></div></div>
+        </div>
+        <div class="power-meter power-p2" id="power-p2">
+          <div class="power-head"><span id="p2-power-label">CPU · NIGHT OWLS</span><span class="power-hint" id="p2-power-hint">CPU CONTROLLED</span></div>
+          <div class="power-bar"><div class="power-fill" id="p2-power-fill"></div><div class="power-ticks"></div></div>
+        </div>
+
+        <div id="countdown" class="countdown hidden">
+          <div class="countdown-main" id="countdown-main">3</div>
+          <div class="countdown-sub" id="countdown-sub">GET READY</div>
+        </div>
+
+        <div id="goal-banner" class="goal-banner hidden">
+          <div class="goal-title" id="goal-title">GOAL!</div>
+          <div class="goal-sub" id="goal-sub">CORNER KINGS</div>
+        </div>
+
+        <div id="announce" class="announce hidden">
+          <div class="announce-title">GOLDEN GOAL</div>
+          <div class="announce-sub">NEXT GOAL WINS</div>
+        </div>
+      </div>
+
+      <!-- ========================= TOUCH GAMEPAD ========================= -->
+      <div id="touch-controls" aria-hidden="true">
+        <button type="button" id="btn-touch-pause" class="tpause" tabindex="-1" aria-label="Pause match">II <span>PAUSE</span></button>
+        <div id="joy-zone" aria-label="Movement joystick">
+          <div id="joy-base"><div id="joy-knob"></div></div>
+          <div class="joy-hint">MOVE / AIM</div>
+        </div>
+        <div id="btn-zone">
+          <button type="button" class="tbtn tbtn-sprint" data-touch="sprint" tabindex="-1" aria-pressed="false">SPRINT<small>toggle</small></button>
+          <button type="button" class="tbtn tbtn-skill" data-touch="skill" tabindex="-1">SKILL<small>tricks</small></button>
+          <button type="button" class="tbtn tbtn-tackle" data-touch="tackle" tabindex="-1">TACKLE<small>slide</small></button>
+          <button type="button" class="tbtn tbtn-pass" data-touch="pass" tabindex="-1">PASS<small>switch</small></button>
+          <button type="button" class="tbtn tbtn-shoot" data-touch="shoot" tabindex="-1">SHOOT<small>hold</small></button>
+        </div>
+      </div>
+
+      <!-- ============================= DEBUG ============================= -->
+      <pre id="debug" class="debug hidden" aria-hidden="true"></pre>
+
+      <!-- ============================== MENU ============================== -->
+      <section id="menu" class="screen menu-screen hidden" aria-label="Main menu">
+        <div class="menu-shade" aria-hidden="true"></div>
+
+        <header class="brand">
+          <div class="brand-kicker" id="brand-kicker"><span class="live-dot"></span> NEIGHBOURHOOD PITCH <span>·</span> 20:45 <span>·</span> 3v3 + GK</div>
+          <h1 class="brand-title">
+            <span class="brand-line brand-after">AFTER</span>
+            <span class="brand-line brand-hours">HOURS</span>
+          </h1>
+          <div class="brand-sub">STREET FOOTBALL <span class="brand-slash">//</span> 3v3 ARCADE</div>
+        </header>
+
+        <p class="menu-tagline" id="menu-tagline">Three-a-side under the floodlights.<br><span>One cage, two goals, no refs — own the asphalt.</span></p>
+
+        <aside class="setup-card pixel-panel" aria-label="Match setup">
+          <div class="card-eyebrow">MATCH SETUP</div>
+
+          <div class="setup-row active" id="row-mode" data-row="mode">
+            <div class="setup-label"><span>MODE</span><small>WHO IS PLAYING?</small></div>
+            <div class="segmented three" role="group" aria-label="Game mode">
+              <button type="button" class="seg-btn" data-mode="cpu">1 PLAYER <small>vs CPU</small></button>
+              <button type="button" class="seg-btn" data-mode="2p">2 PLAYERS <small>local</small></button>
+              <button type="button" class="seg-btn" data-mode="online">ONLINE <small>1v1 · P2P</small></button>
+            </div>
+          </div>
+
+          <div class="setup-row" id="row-difficulty" data-row="difficulty">
+            <div class="setup-label"><span>CPU LEVEL</span><small>REACTION + ACCURACY ONLY</small></div>
+            <div class="segmented three" role="group" aria-label="CPU difficulty">
+              <button type="button" class="seg-btn" data-difficulty="easy">EASY</button>
+              <button type="button" class="seg-btn" data-difficulty="medium">MEDIUM</button>
+              <button type="button" class="seg-btn" data-difficulty="hard">HARD</button>
+            </div>
+            <div class="difficulty-desc" id="difficulty-desc">Balanced reaction time and shooting accuracy.</div>
+          </div>
+
+          <div class="setup-row" id="row-map" data-row="map">
+            <div class="setup-label"><span>PITCH</span><small>CHOOSE THE BACKDROP</small></div>
+            <div class="segmented" role="group" aria-label="Map">
+              <button type="button" class="seg-btn" data-map="dusk">DUSK <small>after hours</small></button>
+              <button type="button" class="seg-btn" data-map="morning">MORNING <small>street sunrise</small></button>
+            </div>
+            <div class="difficulty-desc" id="map-blurb">AFTER HOURS · FLOODLIT CAGE</div>
+          </div>
+
+          <div class="setup-row" id="row-input" data-row="input">
+            <div class="setup-label"><span>INPUT</span><small>DESKTOP OR MOBILE</small></div>
+            <div class="segmented" role="group" aria-label="Input mode">
+              <button type="button" class="seg-btn" data-input="desktop">DESKTOP <small>keyboard</small></button>
+              <button type="button" class="seg-btn" data-input="mobile">MOBILE <small>touch pad</small></button>
+            </div>
+            <div class="difficulty-desc" id="input-desc">Keyboard: P1 WASD + F / G / H / Space / L-Shift · P2 arrows + K / L / J / R-Ctrl / R-Shift.</div>
+          </div>
+
+          <div class="setup-summary">
+            <div class="summary-team p1"><span class="swatch"></span>CORNER KINGS</div>
+            <div class="summary-vs">VS</div>
+            <div class="summary-team p2"><span class="swatch"></span><span id="opponent-name">NIGHT OWLS · CPU</span></div>
+          </div>
+
+          <button type="button" class="btn btn-primary btn-start" id="btn-start"><span>START MATCH</span><kbd>ENTER</kbd></button>
+          <div class="menu-keyhint" id="menu-keyhint"><kbd>↑</kbd><kbd>↓</kbd> select <span>·</span> <kbd>←</kbd><kbd>→</kbd> change <span>·</span> <kbd>ENTER</kbd> kick off</div>
+
+          <!-- Online 1v1 (PeerJS / WebRTC): host shows a 5-char room code, guest types it in. -->
+          <div id="online-panel" class="online-panel hidden">
+            <div id="online-idle" class="online-view">
+              <div class="online-actions">
+                <button type="button" class="btn btn-primary" id="btn-online-create"><span>CREATE ROOM</span><kbd>ENTER</kbd></button>
+                <button type="button" class="btn" id="btn-online-join-toggle"><span>JOIN ROOM</span></button>
+              </div>
+              <div class="online-hint">Peer-to-peer 1v1 over WebRTC — no game server. Host runs the match; guest joins with the room code.</div>
+            </div>
+
+            <div id="online-join" class="online-view hidden">
+              <div class="online-code-row">
+                <input id="online-code-input" class="online-code-input" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="5" placeholder="CODE" aria-label="5-character room code">
+                <button type="button" class="btn btn-primary" id="btn-online-join"><span>JOIN</span></button>
+                <button type="button" class="btn btn-ghost" id="btn-online-join-back"><span>BACK</span></button>
+              </div>
+              <div class="online-hint">Type the 5-character room code the host shared (no 0/O or 1/I/L).</div>
+            </div>
+
+            <div id="online-host" class="online-view hidden">
+              <div class="online-host-row">
+                <div class="online-code-wrap">
+                  <div class="online-label">ROOM CODE</div>
+                  <div class="online-code" id="online-code">-----</div>
+                </div>
+                <div class="online-host-info">
+                  <div class="online-spinner" aria-hidden="true"></div>
+                  <div class="online-hint" id="online-host-text">Waiting for an opponent…</div>
+                </div>
+                <button type="button" class="btn btn-ghost online-cancel" id="btn-online-cancel"><span>CANCEL</span></button>
+              </div>
+              <div class="online-hint">Share the code with your opponent. Kickoff starts as soon as they join.</div>
+            </div>
+
+            <div id="online-connecting" class="online-view hidden">
+              <div class="online-connecting-row">
+                <div class="online-spinner" aria-hidden="true"></div>
+                <div class="online-hint" id="online-connecting-text">Connecting…</div>
+                <button type="button" class="btn btn-ghost online-cancel" id="btn-online-cancel-2"><span>CANCEL</span></button>
+              </div>
+            </div>
+
+            <div class="online-status hidden" id="online-status" role="status" aria-live="polite"></div>
+          </div>
+        </aside>
+
+        <section class="controls-card pixel-panel" aria-label="Controls quick reference">
+          <div class="controls-head"><span>CONTROLS</span><em>Hold shoot to charge · aim with your movement direction · pass picks the teammate you face (or switches player) · Skill = stepover / spin / flick</em></div>
+          <div class="controls-line control-touch">
+            <span class="control-tag touch">TOUCH</span>
+            <span class="ctl"><kbd>JOYSTICK</kbd> Move / aim (left thumb)</span>
+            <span class="ctl"><kbd>SHOOT</kbd> Hold, release to strike</span>
+            <span class="ctl"><kbd>PASS</kbd> Pass / switch</span>
+            <span class="ctl"><kbd>SKILL</kbd> Tricks &amp; combos</span>
+            <span class="ctl"><kbd>TACKLE</kbd> Slide</span>
+            <span class="ctl"><kbd>SPRINT</kbd> Toggle</span>
+          </div>
+          <div class="controls-line control-p1">
+            <span class="control-tag">P1</span>
+            <span class="ctl"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move (8-way)</span>
+            <span class="ctl"><kbd>F</kbd> Shoot (hold)</span>
+            <span class="ctl"><kbd>G</kbd> Pass / Switch</span>
+            <span class="ctl"><kbd>H</kbd> Slide tackle</span>
+            <span class="ctl"><kbd>SPACE</kbd> Skill move</span>
+            <span class="ctl"><kbd>L-SHIFT</kbd> Sprint</span>
+          </div>
+          <div class="controls-line control-p2">
+            <span class="control-tag">P2</span>
+            <span class="ctl"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> Move (8-way)</span>
+            <span class="ctl"><kbd>K</kbd> Shoot (hold)</span>
+            <span class="ctl"><kbd>L</kbd> Pass / Switch</span>
+            <span class="ctl"><kbd>J</kbd> Slide tackle</span>
+            <span class="ctl"><kbd>R-CTRL</kbd> Skill move</span>
+            <span class="ctl"><kbd>R-SHIFT</kbd> Sprint</span>
+          </div>
+          <div class="controls-combo"><span class="combo-tag">SKILL COMBOS</span> Tap two directions fast, then press your Skill button: <span class="combo"><kbd>←</kbd><kbd>→</kbd><kbd>SKILL</kbd> Rainbow dribble</span><span class="combo"><kbd>→</kbd><kbd>←</kbd><kbd>SKILL</kbd> Elastico</span><span class="combo"><kbd>↑</kbd><kbd>↓</kbd><kbd>SKILL</kbd> Hocus Pocus</span></div>
+        </section>
+
+        <div class="menu-footer">2:00 matches <span>·</span> Draws go to golden goal <span>·</span> 3 outfield + keeper <span>·</span> <kbd>F3</kbd> debug</div>
+      </section>
+
+      <!-- ============================== PAUSE ============================== -->
+      <section id="pause" class="screen pause-screen hidden" role="dialog" aria-modal="true" aria-label="Game paused">
+        <div class="modal pause-card pixel-panel">
+          <div class="card-eyebrow">MATCH PAUSED</div>
+          <h2 class="modal-title">TAKE A BREATHER</h2>
+          <div class="pause-scoreline">
+            <span class="ps-name p1">CORNER KINGS</span>
+            <strong id="pause-score">0 — 0</strong>
+            <span class="ps-name p2">NIGHT OWLS</span>
+          </div>
+          <div class="pause-online-note hidden" id="pause-online-note"></div>
+          <div class="pause-controls">
+            <div class="pause-col">
+              <div class="control-head p1">P1 · CORNER KINGS</div>
+              <div class="control-row"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move · <kbd>SPACE</kbd> Skill move · <kbd>L-SHIFT</kbd> Sprint</span></div>
+              <div class="control-row"><span><kbd>F</kbd> Shoot — hold to charge, aim with WASD</span></div>
+              <div class="control-row"><span><kbd>G</kbd> Pass to best teammate / switch player</span></div>
+              <div class="control-row"><span><kbd>H</kbd> Slide tackle</span></div>
+            </div>
+            <div class="pause-col">
+              <div class="control-head p2">P2 · NIGHT OWLS</div>
+              <div class="control-row"><span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> Move · <kbd>R-CTRL</kbd> Skill move · <kbd>R-SHIFT</kbd> Sprint</span></div>
+              <div class="control-row"><span><kbd>K</kbd> Shoot — hold to charge, aim with arrows</span></div>
+              <div class="control-row"><span><kbd>L</kbd> Pass to best teammate / switch player</span></div>
+              <div class="control-row"><span><kbd>J</kbd> Slide tackle</span></div>
+            </div>
+          </div>
+          <div class="pause-touch-note"><span class="combo-tag">TOUCH PAD</span> Left joystick moves &amp; aims · <b>SHOOT</b> hold / release · <b>PASS</b> · <b>SKILL</b> · <b>TACKLE</b> · <b>SPRINT</b> toggles. Combos: quick joystick flicks (←→, →←, ↑↓) then <b>SKILL</b>. Controls Player 1; P2 uses the keyboard.</div>
+          <div class="pause-combo"><span class="combo-tag">SKILL COMBOS</span> Quick direction taps + Skill button: <span class="combo"><kbd>←</kbd><kbd>→</kbd><kbd>SKILL</kbd> Rainbow dribble</span><span class="combo"><kbd>→</kbd><kbd>←</kbd><kbd>SKILL</kbd> Elastico</span><span class="combo"><kbd>↑</kbd><kbd>↓</kbd><kbd>SKILL</kbd> Hocus Pocus</span></div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="btn-resume"><span>RESUME</span><kbd>ENTER</kbd></button>
+            <button type="button" class="btn" id="btn-restart"><span>RESTART MATCH</span></button>
+            <button type="button" class="btn btn-ghost" id="btn-pause-menu"><span>MAIN MENU</span></button>
+          </div>
+          <div class="menu-keyhint"><kbd>ESC</kbd> resume match</div>
+        </div>
+      </section>
+
+      <!-- =============================== END ============================== -->
+      <section id="end" class="screen end-screen hidden" role="dialog" aria-modal="true" aria-label="Match result">
+        <div class="modal end-card pixel-panel" id="end-card">
+          <div class="card-eyebrow" id="end-eyebrow">FULL TIME</div>
+          <div class="end-kicker" id="end-kicker">STREET 3v3 · UNDER THE LIGHTS</div>
+          <h2 class="end-winner" id="end-winner">CORNER KINGS WIN</h2>
+          <div class="end-scoreline">
+            <span class="end-team p1" id="end-team-p1">CORNER KINGS</span>
+            <strong><span id="end-score-p1">0</span><em>:</em><span id="end-score-p2">0</span></strong>
+            <span class="end-team p2" id="end-team-p2">NIGHT OWLS</span>
+          </div>
+          <p class="end-sub" id="end-sub">A proper street kickabout.</p>
+          <div class="end-stats">
+            <div class="stat"><span id="stat-label-1">SHOTS · KINGS</span><strong id="stat-value-1">0</strong></div>
+            <div class="stat"><span id="stat-label-2">SHOTS · OWLS</span><strong id="stat-value-2">0</strong></div>
+            <div class="stat"><span id="stat-label-3">SAVES · K—O</span><strong id="stat-value-3">0 — 0</strong></div>
+            <div class="stat"><span id="stat-label-4">MATCH</span><strong id="stat-value-4">1P · CPU</strong></div>
+          </div>
+          <div class="end-online-note hidden" id="end-online-note"></div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="btn-again"><span id="btn-again-label">PLAY AGAIN</span><kbd id="btn-again-kbd">ENTER</kbd></button>
+            <button type="button" class="btn btn-ghost" id="btn-end-menu"><span id="btn-end-menu-label">MAIN MENU</span><kbd>ESC</kbd></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================== ONLINE NOTICE (disconnect) ====================== -->
+      <section id="net-notice" class="screen net-notice-screen hidden" role="alertdialog" aria-modal="true" aria-label="Connection notice">
+        <div class="modal net-notice-card pixel-panel">
+          <div class="card-eyebrow" id="net-notice-eyebrow">CONNECTION LOST</div>
+          <h2 class="modal-title" id="net-notice-title">OPPONENT LEFT</h2>
+          <p class="net-notice-text" id="net-notice-text"></p>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="btn-net-notice-ok"><span>BACK TO MENU</span><kbd>ENTER</kbd></button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+  <div id="rotate-hint" aria-hidden="true">
+    <div class="rotate-icon">↻</div>
+    <div class="rotate-title">ROTATE YOUR PHONE</div>
+    <small>This street match plays best in landscape.</small>
+  </div>
+  <!-- PeerJS 1.5.5 (MIT), pinned + vendored locally for online 1v1 signalling. -->
+  <script src="vendor/peerjs-1.5.5.min.js"></script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
