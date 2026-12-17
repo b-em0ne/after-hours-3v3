@@ -1944,3 +1944,56 @@ body.mobile-mode { touch-action: none; }
 #ui.mobile-mode .end-online-note { font-size: 15px; max-width: 820px; padding: 11px 14px; }
 #ui.mobile-mode .net-notice-card { width: 980px; }
 #ui.mobile-mode .net-notice-text { font-size: 18px; max-width: 820px; }
+
+/* ==========================================================================
+   UPDATE BANNER — shown when a newer build is deployed (see src/update.js)
+   ========================================================================== */
+.update-banner {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(27, 34, 82, 0.98), rgba(10, 13, 36, 0.98));
+  border: 3px solid #b8ef4a;
+  box-shadow: 5px 5px 0 rgba(3, 5, 16, 0.6), 0 0 28px rgba(184, 239, 74, 0.28);
+  color: #f4ffd9;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.update-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  background: var(--lime);
+  border: 1px solid #0a0c20;
+  animation: pulseLow 0.6s steps(2, end) infinite alternate;
+}
+.update-banner.applying { border-color: #ffd166; color: #fff1cc; }
+.update-banner.applying .update-dot { background: #ffd166; }
+.update-btn {
+  appearance: none;
+  border: 2px solid #0a0c20;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #e6ff8a, #9be22a);
+  color: #14102a;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  padding: 5px 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.update-btn:active { transform: translateY(2px); }
+#ui.mobile-mode .update-banner { bottom: 10px; font-size: 14px; padding: 9px 12px; gap: 10px; }
+#ui.mobile-mode .update-btn { font-size: 13px; padding: 7px 12px; }

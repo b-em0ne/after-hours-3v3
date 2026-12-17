@@ -11,8 +11,9 @@ Everything is original and generated at runtime:
 - **Art** is pixel art pre-rendered in code to offscreen canvases (sprites, freestyle-skill frames, crowd, buildings, fence, floodlights, traffic, boombox speakers, pitch markings, goals), drawn on a **640×360 logical canvas** and upscaled **2×** to 1280×720 with nearest-neighbour scaling.
 - **UI** is a pixel-arcade DOM overlay (scoreboard, timer, stamina, power meters, menus, F3 debug panel) on the same 1280×720 stage — with a selectable **DESKTOP / MOBILE** input mode where mobile adds an on-screen joystick and action buttons for touch play.
 - **Online 1v1** — a third mode next to 1P vs CPU and 2P local — connects two browsers **peer-to-peer with PeerJS 1.5.5 (pinned) over WebRTC**, with no game server: create a room, share the 5-character code, and play a host-authoritative match with live ping.
+- **Installable PWA / Add to Home Screen** — a web app manifest with maskable pixel-art icons, an iOS touch icon, a service worker for offline local play, and an update pipeline that keeps players off stale cached builds. Everything is served with relative URLs, so a project subpath such as `https://<user>.github.io/<repository-name>/` works unchanged.
 
-No frameworks, no build step, no image or font assets, no runtime dependencies (PeerJS is vendored, pinned and only loaded for online play).
+No frameworks, no build step, no image or font assets, no runtime dependencies (PeerJS is vendored, pinned and only loaded for online play). Full deployment and two-phone test steps live in [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ---
 
@@ -35,7 +36,16 @@ node tools/serve.mjs 8080      # port is optional, defaults to 8080 (or $PORT)
 
 Tested in current Chrome/Edge. The renderer needs only Canvas 2D `setTransform`/`drawImage`/`fillRect` and `ImageData`.
 
-> **Online play needs internet access** to reach the public PeerJS signalling broker (`0.peerjs.com`); the match itself then runs directly between the two browsers over WebRTC. Local modes (CPU / 2P) are fully offline. `vendor/peerjs-1.5.5.min.js` is the only third-party file (PeerJS 1.5.5, MIT — see `vendor/peerjs-LICENSE.txt`).
+> **Online play needs internet access** to reach the public PeerJS signalling broker (`0.peerjs.com`); the match itself then runs directly between the two browsers over WebRTC. Local modes (CPU / 2P) are fully offline once the page has been loaded. `vendor/peerjs-1.5.5.min.js` is the only third-party file (PeerJS 1.5.5, MIT — see `vendor/peerjs-LICENSE.txt`).
+
+**Deploying:** the repo is a ready-to-serve static site with no build step. Push it to GitHub, enable Pages (`main` / root), and open `https://<user>.github.io/<repository-name>/`; every URL (manifest, service worker, icons, `version.json`, modules, PeerJS) is relative, so the project-subpath hosting GitHub Pages uses works unchanged. Click-by-click instructions, Add-to-Home-Screen steps and the two-phone test checklist are in [`DEPLOYMENT.md`](DEPLOYMENT.md). The service worker needs a secure context (HTTPS or `localhost`/`127.0.0.1`); over plain `http://<lan-ip>` the game still runs, but without offline/A2HS/auto-update.
+
+Helper scripts:
+
+```bash
+npm run icons                                   # regenerate icons/ from tools/make-icons.mjs (pure Node)
+npm run bump -- 3.0.0 2026-12-20.1              # bump version/build in package.json, version.json, config.js, sw.js
+```
 
 ---
 
@@ -135,6 +145,18 @@ In mobile mode a touch gamepad overlays the bottom of the stage during play (hid
 - **Scoring & attribution:** the goal is credited to the last player to make a *meaningful* touch (shot, pass, dribble, tackle poke, block). Own goals count for the other team but not as a player's goal; a goal within 6 s of a completed pass credits an assist.
 - **In-world pop-ups:** `TACKLE!` after a slide tackle, `GREAT PASS!` after three completed passes in a row, `SAVE!` / `WHAT A SAVE!` after keeper saves, and `COOL!` (long-range or high-power shot) or `GREAT!` after goals. The crowd gets louder and jumps up as excitement rises (including for flashy skill moves).
 
+### Install as an app (Add to Home Screen), offline & updates
+
+- **Manifest (`manifest.webmanifest`):** `name`, `short_name` ("After Hours 3v3"), `display: standalone`, `orientation: any`, theme/background colours, and relative `id` / `start_url` / `scope` (`./`) so it installs correctly under `/<repository-name>/`. Icons: `any` 192/512 px, `maskable` 192/512 px (full-bleed art inside the safe zone) and a 180 px opaque `apple-touch-icon`, all generated as pixel art by `tools/make-icons.mjs` (pure Node, no dependencies) into `icons/`. `index.html` also carries `theme-color`, `apple-mobile-web-app-*` meta tags and PNG favicons.
+- **Android (Chrome/Edge):** open the HTTPS URL → ⋮ → **Add to Home screen / Install app**. **iPhone (Safari):** Share → **Add to Home Screen**. The game then launches full-screen from the home screen; in portrait it shows the **ROTATE YOUR PHONE** hint.
+- **Offline:** `sw.js` precaches the whole shell (HTML, CSS, manifest, version.json, PeerJS, every module, icons) in a versioned cache and serves network-first while online, falling back to the cache when offline. 1P vs CPU and 2P local work offline; online play of course needs the network.
+- **Updates never leave players on an old cached build:**
+  - The cache name embeds version + build (`after-hours-3v3-<version>-<build>`); activation deletes all older caches. The worker calls `skipWaiting()` + `clients.claim()`.
+  - While online, every same-origin GET is **network-first with `cache: 'no-cache'`** (revalidates with the server; defeats GitHub Pages' `max-age=600` HTTP cache) — the cache is only an offline fallback. Precaching on install uses `cache: 'reload'`.
+  - `src/update.js` registers `./sw.js` with `updateViaCache: 'none'`, listens for new workers / `controllerchange`, and polls `./version.json` (`cache: 'no-store'`) on startup, on focus/visibility and every 5 minutes. When a newer build exists it shows a banner: in the menu (idle) it auto-reloads after ~0.9 s; during a match it shows `NEW VERSION AVAILABLE … RELOAD` without interrupting play and auto-applies once back at the menu (or immediately if **RELOAD** is tapped).
+  - The online handshake compares **protocol + app version + build id**, so an old cached client trying to join a new host is rejected with `VERSION MISMATCH` (both builds listed) instead of desyncing.
+  - Releasing: `npm run bump -- <version> <build>`, `npm test`, commit, push. Tests fail if `package.json`, `version.json`, `CONFIG.net`, and `sw.js` ever disagree, or if the precache list misses a source file.
+
 ### CPU difficulty is only reaction time + accuracy
 
 CPU players and human players use the **same** `Player` controller, the same max speeds, the same charge and skill mechanics, the same dive logic (reaction-gated) and the same shared decision rules (shot range, pass ranges, pressure radius, tackle range, formation limits, etc.). A difficulty profile changes three things only:
@@ -167,7 +189,7 @@ The main menu's **MODE** row now has a third option: **ONLINE — 1v1 · P2P**.
 - **Stale snapshots are ignored:** any snapshot with `seq <= lastSnapshotSeq` (or from an older match serial) is dropped before touching the replica.
 - **Interpolation:** the guest buffers the last snapshots and renders the state at `now − interpDelay` (75 ms, ≈1.9 snapshot intervals), blending position/rotation/camera/time between the two snapshots that bracket that moment — so 25 Hz snapshots render as smooth motion.
 - **FX relay:** the host's `Effects` pool is wrapped (`tapFx`) so dust, sparks, confetti, pop-ups (`RAINBOW!`, `GOAL` popups, `TACKLE!`…) and screen shake ride along as tiny descriptors in the next snapshot and are replayed on the guest's own particle pool.
-- **Version check on connect:** the guest's `hello` carries the wire protocol version (`CONFIG.net.protocol = 1`) and app version (`3.0.0`); the host rejects a mismatch with `{t:'reject', reason:'version'}` and stays in its room waiting for a compatible guest. The guest also validates the host's `welcome`.
+- **Version check on connect:** the guest's `hello` carries the wire protocol version (`CONFIG.net.protocol = 1`), app version (`3.0.0`) and release build (`CONFIG.net.build`); the host rejects any mismatch with `{t:'reject', reason:'version'}` (listing both builds) and stays in its room waiting for a compatible guest. The guest also validates the host's `welcome`. A device stuck on an old cached build therefore can never mix with a new one.
 - **Room-code collisions:** if PeerJS reports `unavailable-id` while opening the host peer, the game allocates a fresh code and retries (up to 6 code attempts, every attempt a distinct code) before showing an error.
 - **Ping:** both sides exchange `ping`/`pong` every second and show the smoothed RTT in the HUD (`ONLINE 1v1 · HOST / P1 · PING 12 ms`), in a ping chip under the scoreboard (visible on desktop **and** mobile mode) and in the F3 debug panel (`NET` line) and end-screen stat.
 - **Pause, gracefully:** the **host is the only side that can pause/resume**. Host `Esc` / touch pause pauses the simulation and broadcasts an immediate `paused` snapshot; the guest shows a **HOST PAUSED** card with only **LEAVE MATCH** (it cannot resume). The guest can request a pause (`Esc` / touch pause) — its card first shows **PAUSE REQUESTED**, the host auto-pauses and the guest card switches to HOST PAUSED. While host-paused the guest suspends its snapshot timeout, so **a host who backgrounds the app (rAF/snapshots stop) pauses the game for both without disconnecting anyone**; when the host returns and resumes, the guest's interpolation buffer restarts cleanly.
@@ -205,7 +227,7 @@ The main menu's **MODE** row now has a third option: **ONLINE — 1v1 · P2P**.
 
 | File | Responsibility |
 | --- | --- |
-| `src/config.js` | Single source of every tuning value: projection, pitch, ball, player, skill (basic tricks + three combo tricks & timing windows), passing, match, AI difficulty/decisions, FX, team/crowd themes, the selectable map metadata (`theme.maps`), the touch gamepad layout (`touch`) and online settings (`net`: pinned PeerJS version, protocol/app version, room-code alphabet, snapshot/input rates, timeouts, `peerOptions`). |
+| `src/config.js` | Single source of every tuning value: projection, pitch, ball, player, skill (basic tricks + three combo tricks & timing windows), passing, match, AI difficulty/decisions, FX, team/crowd themes, the selectable map metadata (`theme.maps`), the touch gamepad layout (`touch`) and online/version settings (`net`: pinned PeerJS version, protocol/app version/build, room-code alphabet, snapshot/input rates, timeouts, `peerOptions`). |
 | `src/math.js` | Projection helpers (`projectX`, `projectGroundY`, `projectLift`, `groundDistScreen`, `dirToScreen`), 8-way compass facing, spring step. |
 | `src/ball.js` | Ball state (`x, y, z`, velocities, possession metadata, rotation) and the pooled shot-trail ring buffer. |
 | `src/effects.js` | Pooled ground dust, sparks, screen-space confetti, world-anchored pop-ups and screen shake. |
@@ -220,9 +242,13 @@ The main menu's **MODE** row now has a third option: **ONLINE — 1v1 · P2P**.
 | `src/net.js` | **Online 1v1** (DOM-free, unit-testable): room-code generation/normalisation/validation (5 chars, no look-alikes), `buildSnapshot` / `applySnapshot` (compact state serialisation + prev/cur interpolation pairs), `tapFx` / `replayFx` FX relay, and `OnlineSession` — the PeerJS transport + protocol state machine (host/guest handshake, version check, full-room rejection, code-collision retry, rejection/timeout/disconnect messages, input packets, snapshot relay, ping/pong, pause requests, two-sided rematch, leave/bye). |
 | `src/ui.js` | DOM HUD, main menu (mode / difficulty / **pitch** / **input** rows with live backdrop preview and map-specific tagline, plus the **online panel**: create/join/code/waiting/error views), online-aware pause and end cards (host/guest messaging, rematch state), disconnect dialog, countdown/goal/golden banners, touch-device auto-detection and the `mobile-mode` theme classes, and the F3 debug panel (including an online `NET` line). |
 | `src/game.js` | Browser wrapper: fixed 120 Hz accumulator, interpolation alpha, per-frame input merging (keyboard + touch pad in mobile mode), online glue (host runs the sim and sends snapshots; guest streams inputs and renders interpolated snapshots; pause/rematch/disconnect hooks), pause/menu/end key handling, timing stats. |
-| `src/main.js` | Bootstraps `Game` + `UI`, wires tab-visibility pausing (which also pauses an online match for both sides), exposes `window.__game`, `window.__engine`, `window.__ui`, `window.__net`. |
+| `src/update.js` | Service-worker registration (`./sw.js`, scope `./`, `updateViaCache: 'none'`) and update manager: detects new workers / `controllerchange`, polls `./version.json` with `no-store`, shows the update banner, auto-reloads in the idle menu and never force-reloads mid-match (banner + RELOAD, auto-applies on return to menu). Exposes `window.__updates`. |
+| `src/main.js` | Bootstraps `Game` + `UI` + `initUpdates`, wires tab-visibility pausing (which also pauses an online match for both sides), exposes `window.__game`, `window.__engine`, `window.__ui`, `window.__net`, `window.__updates`. |
+| `sw.js` | Service worker: versioned cache (`after-hours-3v3-<version>-<build>`), complete-shell precache with `cache: 'reload'`, `skipWaiting()` + `clients.claim()`, old-cache cleanup, scope-relative URLs (subpath-safe), network-first `cache: 'no-cache'` fetch handler with offline fallback, cross-origin (PeerJS/WebRTC) bypass, `GET_META`/`SKIP_WAITING` messages. |
+| `manifest.webmanifest`, `version.json`, `icons/*` | Web app manifest (relative `id`/`start_url`/`scope`, standalone, any + maskable icons), release version/build file used by the update check, and generated pixel-art PNG icons (192/512, maskable 192/512, Apple 180, favicon 32). |
 | `vendor/peerjs-1.5.5.min.js`, `vendor/peerjs-LICENSE.txt` | Pinned PeerJS 1.5.5 browser build (MIT) — signalling/WebRTC wrapper for online play. |
-| `index.html`, `styles.css` | Stage, canvas and pixel-arcade DOM UI (online panel, ping chip, online pause/end notes, disconnect dialog). |
+| `index.html`, `styles.css` | Stage, canvas and pixel-arcade DOM UI (online panel, ping chip, online pause/end notes, disconnect dialog, update banner, PWA meta/manifest/icon links). |
+| `tools/make-icons.mjs`, `tools/bump-version.mjs` | Dependency-free PNG icon generator (64×64 pixel art → all icon sizes) and release version/build bumper that keeps package.json, version.json, config.js and sw.js in sync. |
 | `tests/headless.mjs`, `tests/sim.test.mjs` | Node test driver and the test suite (simulation + online protocol tests, see below). |
 
 Because `MatchEngine` and everything below it is DOM-free, the entire game can be simulated tick-by-tick in Node.
@@ -306,13 +332,21 @@ logical screen y = farY + worldY * scaleY - worldZ * heightScale
 ### Project layout
 
 ```
-index.html            stage, canvas and DOM UI markup (loads pinned PeerJS before main.js)
+index.html            stage, canvas, DOM UI, PWA meta/manifest/icon links, update banner
 styles.css            pixel-arcade UI styling (fixed 1280×720 design canvas)
+sw.js                 service worker (versioned cache, network-first, offline fallback)
+manifest.webmanifest  Add to Home Screen manifest (relative start_url/scope, icons)
+version.json          release version + build checked by the update manager
+DEPLOYMENT.md         click-by-click GitHub Pages deploy + two-phone test checklist
+icons/
+  icon-192.png        any 192          icon-512.png          any 512
+  icon-maskable-192.png / icon-maskable-512.png  maskable (safe-zone art)
+  apple-touch-icon.png (180, opaque)   favicon-32.png
 vendor/
   peerjs-1.5.5.min.js pinned PeerJS 1.5.5 browser build (MIT)
   peerjs-LICENSE.txt  PeerJS license
 src/
-  config.js           all tuning values & palettes (+ CONFIG.net online settings)
+  config.js           all tuning values & palettes (+ CONFIG.net online/version settings)
   math.js             projection, directions, spring helpers
   ball.js             ball state + trail
   effects.js          pooled particles, pop-ups, shake
@@ -325,14 +359,17 @@ src/
   input.js            two-player keyboard input (ignores form fields)
   touch.js            mobile touch gamepad (floating joystick + action buttons)
   net.js              online 1v1: PeerJS session, snapshots, interpolation, FX relay
+  update.js           service-worker registration + version watcher + auto-update banner
   ui.js               HUD, menus, online panel, overlays, mobile-mode theming, F3 debug
   game.js             120 Hz loop + browser glue (local / host / guest)
   main.js             bootstrap
 tools/
-  serve.mjs           zero-dependency static server (npm start)
+  serve.mjs           zero-dependency static server (npm start; manifest MIME, no-store)
+  make-icons.mjs      dependency-free pixel-art PNG icon generator (npm run icons)
+  bump-version.mjs    bumps version/build in package.json, version.json, config.js, sw.js
 tests/
   headless.mjs        DOM-free MatchEngine driver for Node
-  sim.test.mjs        simulation + online protocol test suite (npm test)
+  sim.test.mjs        simulation + online protocol + PWA sync test suite (npm test)
 ```
 
 ---
@@ -363,9 +400,10 @@ The suite runs entirely in Node against the real `MatchEngine` (no browser, no m
   - *FX relay:* `tapFx` captures dust/sparks/popup/shake/confetti descriptors and `replayFx` rebuilds them on the guest pool.
   - *Session flow (fake PeerJS hub):* host/guest handshake + welcome map/match serial, guest input packets (held fields, latched edges cleared once, rate cap with edge bypass, stuck-input timeout), ping RTT, snapshots delivered, old/duplicate/stale-match snapshots ignored, interpolation sampling, guest pause request → host pause → guest `HOST PAUSED`, no guest timeout while host-paused (backgrounded host), host resume buffer reset, two-sided rematch (host alone cannot restart; both flags → `onBothRematch` → new serial/reset flags/`onMatchReset`), guest leave → `opponent-left` notice.
   - *Rejections:* full room → `ROOM IS FULL` without disturbing host or existing guest; app-version and protocol-version mismatch rejected in both directions with the versions spelled out, host keeps waiting for a compatible guest who joins afterwards.
-  - *Errors & timeouts:* invalid code, wrong code (`ROOM NOT FOUND`), room-code collisions retried with fresh codes (and `COULD NOT ALLOCATE A ROOM CODE` after the budget), host handshake timeout returns to waiting, guest handshake/connect timeout, guest-message timeout → host `guest-timeout`, missing snapshots → guest `host-timeout`, host closing room → guest `host-left`.
+  - *Errors & timeouts:* invalid code, wrong code (`ROOM NOT FOUND`), room-code collisions retried with fresh codes (and `COULD NOT ALLOCATE A ROOM CODE` after the budget), host handshake timeout returns to waiting, guest handshake/connect timeout, guest-message timeout → host `guest-timeout`, missing snapshots → guest `host-timeout`, host closing room → guest `host-left`. Version rejection is checked for app-version, protocol-version and **stale-build** mismatches.
+- **PWA / subpath / update sync (1 test):** `package.json`, `version.json`, `CONFIG.net` and `sw.js` (APP_VERSION, BUILD_ID, cache name) all agree; the manifest has relative `id`/`start_url`/`scope`, standalone display and valid `any` + `maskable` 192/512 PNG icons whose real dimensions match; Apple touch icon is 180×180; every `href`/`src` in `index.html`, every ES import, and every CSS `url()` is relative and exists; `update.js` registers `./sw.js` with `updateViaCache: 'none'` and fetches `./version.json` with `no-store`; `sw.js` is network-first (`cache: 'no-cache'`), precaches with `cache: 'reload'`, skips waiting/claims clients, deletes old caches, ignores cross-origin traffic, and its precache list covers **every** `src/*.js` file, icon, manifest and vendor file.
 
-The current suite has **54 tests, all passing**.
+The current suite has **55 tests, all passing**.
 
 Browser end-to-end scripts were also run with headless Chrome (zero console errors) covering: menu mouse + keyboard navigation (mode, difficulty, the **PITCH** row and the **INPUT** row), live morning-map preview with map-specific mood text, countdown, 1P/2P start, simultaneous P1/P2 movement, slower tuned run speed, sprint/stamina, plain P1 and P2 skill moves (cycling, no jump), **all three combo skills for P1 (A/D/W/S + Space) and P2 (arrows + Right Ctrl)** with ball effects and popups, slow taps falling back to plain tricks, charge/aim/shoot HUD, pass and control hand-off, slide tackle + pop-up, a keeper diving save and hold, keeper distribution, goal + celebration + kickoff on both maps, pause/resume/restart/menu, golden goal announcement and end screens, a 1P CPU hard session, F3 overlay (showing the active map and input mode), a morning-map check that 12 vehicles move along the road and three boombox speakers + note glyphs animate, a 10×10 ball sprite check, and a scaled 1024×576 stage.
 
@@ -380,6 +418,15 @@ Online 1v1 E2E (two/three separate headless Chrome browser contexts connected th
 - goal → guest gets the goal banner, score, popups and confetti via FX descriptors; full time → end screens with online labels/ping stat; host pressing REMATCH alone waits and tells the guest (match stays ended); guest accepting starts a fresh match on both (match serial 2, 0–0, clock reset, flags cleared, guest controls work again);
 - third player trying the occupied room gets `ROOM IS FULL` with host/guest unaffected; guest leaving → host `OPPONENT LEFT THE MATCH` dialog + error line; host closing the room → guest `HOST CLOSED THE ROOM`; host snapshot stall → guest `CONNECTION LOST / HOST STOPPED RESPONDING` timeout, host sees `OPPONENT DISCONNECTED`;
 - mobile online guest (844×390 touch context): auto MOBILE input, menu fits, touch gamepad over the online match, ping chip visible in the mobile HUD, joystick drag drives the guest's P2 player on the host, and the touch SHOOT button charges & shoots on the host.
+
+PWA / subpath / update E2E (a copy of the project served at `http://127.0.0.1:8091/after-hours-3v3/` with GitHub-Pages-style `Cache-Control: public, max-age=600`; non-incognito Chrome profile; 0 console/page errors) verifies:
+- page, base URL, manifest URL and service-worker scope all live under `/after-hours-3v3/`; **every one of the 230+ server requests stays under the subpath (0 outside, 0 4xx/5xx)**; manifest parses as `application/manifest+json` with relative `start_url`/`scope` resolving inside the subpath; all 4 manifest icons + apple-touch + favicon return `image/png` and decode to their declared sizes (192/512/maskable/180/32);
+- Chrome DevTools `Page.getAppManifest` + `Page.getInstallabilityErrors` report **zero manifest errors and zero installability errors** (Add-to-Home-Screen ready);
+- the versioned cache (`after-hours-3v3-3.0.0-<build>`) contains the complete shell (29 entries, all inside the subpath); SW `GET_META` reports version/build/cache;
+- **server stopped completely** → reload still boots the game from the SW cache and a 1P vs CPU match runs offline;
+- deploy build `.2` while on the menu → banner `UPDATING TO …`, automatic reload, fresh HTML title + new JS despite `max-age=600`, old cache deleted, new SW active;
+- deploy build `.3` mid-match → banner `NEW VERSION AVAILABLE … RELOAD`, page **not** reloaded and the match keeps running; leaving to the menu auto-applies `.3`;
+- deploy build `.4` mid-match and tap **RELOAD** → immediate reload to `.4`; only the latest cache remains each time.
 
 ---
 

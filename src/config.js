@@ -34,6 +34,10 @@ export const CONFIG = {
     peerjsVersion: '1.5.5', // vendored UMD build: vendor/peerjs-1.5.5.min.js
     protocol: 1, // wire protocol version — both peers must match
     appVersion: '3.0.0', // shown to the other player + checked on connect
+    // Release build id. MUST be bumped together with version.json, sw.js
+    // (APP_VERSION + BUILD_ID) and package.json on every deploy; peers on a
+    // different build refuse each other with VERSION MISMATCH. Verified by tests.
+    build: '2026-12-17.1',
     roomPrefix: 'ah3v3-', // PeerJS peer id = roomPrefix + 5-char room code
     codeLength: 5,
     codeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // no look-alikes (no 0/O, 1/I/L)

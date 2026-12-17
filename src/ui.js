@@ -1102,7 +1102,7 @@ export class UI {
     const lines = [
       `FPS      ${game.fps.toFixed(1).padStart(5)}   FRAME ${game.frameMsAvg.toFixed(2).padStart(5)} ms (peak ${game.frameMsPeak.toFixed(1)})  120 Hz budget ${budget.toFixed(2)} ms`,
       `WORK     ${game.workMsAvg.toFixed(2).padStart(5)} ms avg · ${game.workMsPeak.toFixed(2)} ms peak   STEPS ${game.stepsLastFrame} · α ${game.renderAlpha.toFixed(2)}`,
-      `STATE    ${stateLabel} · ${modeLabel} · map ${eng.map} · input ${game.inputMode} · clock ${eng.timeLeft.toFixed(1)}s${eng.goldenGoal ? ' · GOLDEN ' + eng.goldenTime.toFixed(1) + 's' : ''} · tick ${eng.tick}`,
+      `STATE    ${stateLabel} · ${modeLabel} · map ${eng.map} · input ${game.inputMode} · build ${cfg.net.appVersion}+${cfg.net.build} · clock ${eng.timeLeft.toFixed(1)}s${eng.goldenGoal ? ' · GOLDEN ' + eng.goldenTime.toFixed(1) + 's' : ''} · tick ${eng.tick}`,
       `SCORE    ${eng.score[0]} — ${eng.score[1]} · crowd ${eng.crowdExcite.toFixed(2)} · particles ${game.fx.activeCount}/${game.fx.max}`,
       `CAM      x ${eng.camX.toFixed(0)} → target ${eng._cameraTargetX().toFixed(0)} · scroll ${((eng.camX - cfg.projection.camMinX) * cfg.projection.scaleX).toFixed(0)} px`,
       `BALL     x ${ball.x.toFixed(0)} y ${ball.y.toFixed(0)} z ${Math.round(ball.z)} · ${String(ballSpeed).padStart(4)} px/s · ${ball.holder ? 'held #' + ball.holder.id : ball.emitTrail ? 'trail on' : 'loose'}`,

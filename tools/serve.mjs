@@ -14,11 +14,16 @@ const MIME = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
 };
+
+// Service workers and manifest updates must never be blocked by an HTTP cache.
+const NO_CACHE_FILES = new Set(['/sw.js', '/version.json', '/manifest.webmanifest']);
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -36,10 +41,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const body = await readFile(file);
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': MIME[extname(file).toLowerCase()] || 'application/octet-stream',
       'Cache-Control': 'no-store',
-    });
+    };
+    if (NO_CACHE_FILES.has(url.pathname)) headers['Service-Worker-Allowed'] = '/';
+    res.writeHead(200, headers);
     res.end(body);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');

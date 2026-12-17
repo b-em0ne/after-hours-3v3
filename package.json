@@ -6,6 +6,8 @@
   "description": "After Hours 3v3 - a 2.5D pixel-art arcade street football game (3 outfield + goalkeeper per side) with 1P vs CPU, local 2P, mobile touch controls and PeerJS/WebRTC online 1v1, built with vanilla ES modules and Canvas 2D.",
   "scripts": {
     "start": "node tools/serve.mjs 8080",
-    "test": "node tests/sim.test.mjs"
+    "test": "node tests/sim.test.mjs",
+    "icons": "node tools/make-icons.mjs",
+    "bump": "node tools/bump-version.mjs"
   }
 }

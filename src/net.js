@@ -65,12 +65,16 @@ export function validMapId(mapId, cfg = CONFIG) {
 
 // ----------------------------------------------------------- human-readable text
 
+function verLabel(x) {
+  return `protocol v${x.v}, app ${x.a}, build ${x.b || '?'}`;
+}
+
 function hostVersionText(host, guest) {
-  return `VERSION MISMATCH — host protocol v${host.v} (app ${host.a}), yours v${guest.v} (app ${guest.a}). Both players need the same game version.`;
+  return `VERSION MISMATCH — host (${verLabel(host)}), yours (${verLabel(guest)}). Both players need the same game version.`;
 }
 
 function guestVersionTextForHost(guest, host) {
-  return `VERSION MISMATCH — opponent protocol v${guest.v} (app ${guest.a}), yours v${host.v} (app ${host.a}). Both players need the same game version.`;
+  return `VERSION MISMATCH — opponent (${verLabel(guest)}), yours (${verLabel(host)}). Both players need the same game version.`;
 }
 
 /** Clear user-facing message for every failure / disconnect path. */
@@ -83,7 +87,7 @@ export function onlineErrorMessage(code, info = {}, cfg = CONFIG) {
     case 'full':
       return 'ROOM IS FULL — this room already has a host and a guest.';
     case 'version':
-      return info.text || hostVersionText({ v: info.hv, a: info.ha }, { v: info.v, a: info.a });
+      return info.text || hostVersionText({ v: info.hv, a: info.ha, b: info.hb }, { v: info.v, a: info.a, b: info.b });
     case 'connect-timeout':
       return `CONNECTION TIMED OUT — no answer from room ${info.code || '?????'}. Check the code; the host may be offline or behind a strict firewall.`;
     case 'handshake-timeout':
@@ -749,14 +753,33 @@ export class OnlineSession {
 
     if (this.phase === 'host-handshaking') {
       if (msg.t !== 'hello') return;
-      const guestVer = { v: Number(msg.v), a: String(msg.app == null ? '?' : msg.app) };
-      const hostVer = { v: N.protocol, a: N.appVersion };
-      const ok = Number.isFinite(guestVer.v) && guestVer.v === hostVer.v && guestVer.a === hostVer.a;
+      const guestVer = {
+        v: Number(msg.v),
+        a: String(msg.app == null ? '?' : msg.app),
+        b: String(msg.b == null ? '?' : msg.b),
+      };
+      const hostVer = { v: N.protocol, a: N.appVersion, b: N.build };
+      // Protocol, app version AND release build must match: a client stuck on
+      // an older cached build can never join a newer host (and vice versa).
+      const ok =
+        Number.isFinite(guestVer.v) &&
+        guestVer.v === hostVer.v &&
+        guestVer.a === hostVer.a &&
+        guestVer.b === hostVer.b;
       if (!ok) {
         const text = guestVersionTextForHost(guestVer, hostVer);
         try {
           // No pre-baked message: the guest formats it from its own perspective.
-          conn.send({ t: 'reject', reason: 'version', hv: hostVer.v, ha: hostVer.a, v: guestVer.v || 0, a: guestVer.a });
+          conn.send({
+            t: 'reject',
+            reason: 'version',
+            hv: hostVer.v,
+            ha: hostVer.a,
+            hb: hostVer.b,
+            v: guestVer.v || 0,
+            a: guestVer.a,
+            b: guestVer.b,
+          });
         } catch {
           /* ignore */
         }
@@ -793,7 +816,15 @@ export class OnlineSession {
       this.errorText = '';
       this._deadline = 0;
       try {
-        conn.send({ t: 'welcome', v: N.protocol, app: N.appVersion, m: this.matchSerial, map: this.hostMap, team: 1 });
+        conn.send({
+          t: 'welcome',
+          v: N.protocol,
+          app: N.appVersion,
+          b: N.build,
+          m: this.matchSerial,
+          map: this.hostMap,
+          team: 1,
+        });
       } catch {
         this._handlePeerLeft('peer-error', { detail: 'welcome failed' });
         return;
@@ -953,7 +984,7 @@ export class OnlineSession {
         // (shorter) deadline.
         this._deadline = this._now() + N.handshakeTimeout;
         try {
-          conn.send({ t: 'hello', v: N.protocol, app: N.appVersion });
+          conn.send({ t: 'hello', v: N.protocol, app: N.appVersion, b: N.build });
         } catch {
           /* ignore */
         }
@@ -991,7 +1022,7 @@ export class OnlineSession {
     if (this.phase === 'guest-handshaking') {
       if (msg.t === 'reject') {
         const reason = String(msg.reason || 'rejected');
-        const info = { code: this.code, hv: msg.hv, ha: msg.ha, v: msg.v, a: msg.a, text: msg.msg };
+        const info = { code: this.code, hv: msg.hv, ha: msg.ha, hb: msg.hb, v: msg.v, a: msg.a, b: msg.b, text: msg.msg };
         if (reason === 'full') this._failGuest('full', info);
         else if (reason === 'version') this._failGuest('version', info);
         else if (reason === 'timeout') this._failGuest('handshake-timeout', info);
@@ -999,12 +1030,22 @@ export class OnlineSession {
         return;
       }
       if (msg.t !== 'welcome') return;
-      const hostVer = { v: Number(msg.v), a: String(msg.app == null ? '?' : msg.app) };
-      const myVer = { v: N.protocol, a: N.appVersion };
+      const hostVer = {
+        v: Number(msg.v),
+        a: String(msg.app == null ? '?' : msg.app),
+        b: String(msg.b == null ? '?' : msg.b),
+      };
+      const myVer = { v: N.protocol, a: N.appVersion, b: N.build };
       // Version check in both directions: even if an older host says "welcome",
-      // never try to render a state this build cannot understand.
-      if (!Number.isFinite(hostVer.v) || hostVer.v !== myVer.v || hostVer.a !== myVer.a) {
-        this._failGuest('version', { hv: hostVer.v || 0, ha: hostVer.a, v: myVer.v, a: myVer.a });
+      // never try to render a state this build cannot understand. Different
+      // release builds (stale caches) are rejected too.
+      if (
+        !Number.isFinite(hostVer.v) ||
+        hostVer.v !== myVer.v ||
+        hostVer.a !== myVer.a ||
+        hostVer.b !== myVer.b
+      ) {
+        this._failGuest('version', { hv: hostVer.v || 0, ha: hostVer.a, hb: hostVer.b, v: myVer.v, a: myVer.a, b: myVer.b });
         return;
       }
       this.phase = 'connected';
@@ -1024,7 +1065,7 @@ export class OnlineSession {
       this.errorCode = null;
       this.errorText = '';
       if (this.hooks.onGuestMatch) {
-        this.hooks.onGuestMatch({ map: this.map, matchSerial: this.matchSerial, hostApp: hostVer.a });
+        this.hooks.onGuestMatch({ map: this.map, matchSerial: this.matchSerial, hostApp: hostVer.a, hostBuild: hostVer.b });
       }
       return;
     }

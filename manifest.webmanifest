@@ -1,0 +1,22 @@
+{
+  "id": "./",
+  "name": "After Hours 3v3 — Street Football",
+  "short_name": "After Hours 3v3",
+  "description": "2.5D pixel-art arcade street football (3v3 + GK) with 1P vs CPU, local 2P, mobile touch controls and PeerJS/WebRTC online 1v1.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#090d20",
+  "theme_color": "#0d1030",
+  "categories": ["games", "sports"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

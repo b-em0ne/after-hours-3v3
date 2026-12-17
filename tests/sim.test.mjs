@@ -6,6 +6,9 @@
 // Run with:  node tests/sim.test.mjs   (or: npm test)
 // ---------------------------------------------------------------------------
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import CONFIG from '../src/config.js';
 import { Effects } from '../src/effects.js';
 import {
@@ -210,6 +213,124 @@ test('config sanity: shorter pitch (1920), wider goal mouth (280), 640x360 @2x',
   assert.equal(CONFIG.touch.team, 0, 'touch pad drives CORNER KINGS / Player 1');
   assert.ok(CONFIG.touch.deadzone > 0 && CONFIG.touch.deadzone < 0.5, 'stick deadzone is a small non-zero ratio');
   assert.ok(CONFIG.touch.stickRadius > 20 && CONFIG.touch.zoneW >= CONFIG.touch.baseSize && CONFIG.touch.zoneH >= CONFIG.touch.baseSize, 'stick travel and touch zones are sane');
+});
+
+test('pwa: manifest, icons, version files and service worker stay in sync and subpath-safe', () => {
+  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  const pkg = JSON.parse(read('package.json'));
+  const ver = JSON.parse(read('version.json'));
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  const sw = read('sw.js');
+  const html = read('index.html');
+
+  // ---- one version everywhere ---------------------------------------------
+  assert.equal(ver.version, CONFIG.net.appVersion, 'version.json version === CONFIG.net.appVersion');
+  assert.equal(ver.build, CONFIG.net.build, 'version.json build === CONFIG.net.build');
+  assert.equal(pkg.version, CONFIG.net.appVersion, 'package.json version === app version');
+  const swApp = /const APP_VERSION = '([^']+)';/.exec(sw);
+  const swBuild = /const BUILD_ID = '([^']+)';/.exec(sw);
+  assert.ok(swApp && swBuild, 'sw.js declares APP_VERSION and BUILD_ID');
+  assert.equal(swApp[1], CONFIG.net.appVersion, 'sw.js APP_VERSION in sync');
+  assert.equal(swBuild[1], CONFIG.net.build, 'sw.js BUILD_ID in sync');
+  assert.ok(sw.includes('const CACHE_PREFIX = \'after-hours-3v3-\';'));
+  assert.ok(sw.includes('const CACHE_NAME = `${CACHE_PREFIX}${APP_VERSION}-${BUILD_ID}`;'), 'SW cache name embeds version + build');
+
+  // ---- manifest ------------------------------------------------------------
+  assert.equal(manifest.start_url, './', 'manifest start_url is relative (subpath-safe)');
+  assert.equal(manifest.scope, './', 'manifest scope is relative (subpath-safe)');
+  assert.equal(manifest.id, './');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.name.includes('After Hours') && manifest.short_name.length > 0);
+  assert.ok(/^#[0-9a-f]{6}$/i.test(manifest.theme_color) && /^#[0-9a-f]{6}$/i.test(manifest.background_color));
+  const byPurpose = { any: [], maskable: [] };
+  for (const icon of manifest.icons) {
+    assert.ok(!/^(\/|https?:)/.test(icon.src), `manifest icon src is relative: ${icon.src}`);
+    assert.equal(icon.type, 'image/png');
+    const file = path.join(ROOT, icon.src);
+    assert.ok(fs.existsSync(file), `manifest icon exists: ${icon.src}`);
+    const png = fs.readFileSync(file);
+    // PNG signature + IHDR width/height
+    assert.equal(png.readUInt32BE(0), 0x89504e47, 'valid PNG');
+    const w = png.readUInt32BE(16);
+    const h = png.readUInt32BE(20);
+    assert.equal(icon.sizes, `${w}x${h}`, `declared size matches PNG for ${icon.src}`);
+    assert.ok(w === h && w >= 144, 'square, reasonably large icon');
+    for (const p of String(icon.purpose || 'any').split(/\s+/)) {
+      if (byPurpose[p]) byPurpose[p].push(w);
+    }
+  }
+  assert.ok(byPurpose.any.includes(192) && byPurpose.any.includes(512), 'any icons 192 + 512');
+  assert.ok(byPurpose.maskable.includes(192) && byPurpose.maskable.includes(512), 'maskable icons 192 + 512');
+  // Apple touch icon: 180x180 opaque PNG (colour type 6 RGBA or 2 RGB; corners fully opaque).
+  const apple = fs.readFileSync(path.join(ROOT, 'icons/apple-touch-icon.png'));
+  assert.equal(apple.readUInt32BE(16), 180);
+  assert.equal(apple.readUInt32BE(20), 180);
+  for (const icon of ['icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-192.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png']) {
+    assert.ok(fs.existsSync(path.join(ROOT, icon)), `icon file exists: ${icon}`);
+    assert.ok(read('sw.js').includes(`'./${icon}'`), `icon precached: ${icon}`);
+  }
+
+  // ---- index.html: PWA tags + only relative URLs ---------------------------
+  assert.ok(html.includes('<link rel="manifest" href="manifest.webmanifest">'), 'manifest linked');
+  assert.ok(html.includes('<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">'), 'apple touch icon linked');
+  assert.ok(html.includes('name="theme-color"'), 'theme-color meta');
+  assert.ok(html.includes('name="apple-mobile-web-app-capable" content="yes"'));
+  assert.ok(html.includes('id="update-banner"') && html.includes('id="update-text"') && html.includes('id="btn-update-reload"'), 'update banner markup');
+  const urlAttrs = [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]);
+  const localRefs = urlAttrs.filter((u) => !u.startsWith('data:') && !u.startsWith('#'));
+  assert.ok(localRefs.length >= 6);
+  for (const u of localRefs) {
+    assert.ok(!u.startsWith('/') && !/^[a-z]+:/i.test(u), `index.html reference is relative: ${u}`);
+    assert.ok(fs.existsSync(path.join(ROOT, u)), `index.html reference exists: ${u}`);
+  }
+  for (const u of ['manifest.webmanifest', 'icons/favicon-32.png', 'icons/icon-192.png', 'styles.css', 'vendor/peerjs-1.5.5.min.js', 'src/main.js']) {
+    assert.ok(localRefs.includes(u), `index.html references ${u}`);
+  }
+  // All ES module imports are relative too (no root-absolute "/src/..." specifiers).
+  const srcFiles = fs.readdirSync(path.join(ROOT, 'src')).filter((f) => f.endsWith('.js'));
+  for (const f of srcFiles) {
+    const code = read(`src/${f}`);
+    for (const m of code.matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)) {
+      const spec = m[1];
+      assert.ok(spec.startsWith('./') || spec.startsWith('../'), `${f}: import is relative (${spec})`);
+      assert.ok(fs.existsSync(path.resolve(ROOT, 'src', spec)), `${f}: import target exists (${spec})`);
+    }
+    assert.ok(!/url\(\s*['"]?\//.test(code), `${f}: no root-absolute CSS url()`);
+  }
+  // CSS has no absolute /... or http(s) url() references.
+  const css = read('styles.css');
+  const cssUrls = [...css.matchAll(/url\(\s*['"]?([^'")]+)/g)].map((m) => m[1]);
+  for (const u of cssUrls) assert.ok(!u.startsWith('/') && !/^https?:/i.test(u), `styles.css url is relative: ${u}`);
+  // update.js uses subpath-safe relative URLs and bypasses HTTP caches.
+  const upd = read('src/update.js');
+  assert.ok(upd.includes("register('./sw.js', { scope: './', updateViaCache: 'none' })"), 'SW registered relatively with updateViaCache none');
+  assert.ok(upd.includes("new URL('./version.json', document.baseURI)"), 'version.json fetched relative to the page');
+  assert.ok(upd.includes("cache: 'no-store'"), 'version.json bypasses the HTTP cache');
+  assert.ok(upd.includes("window.location.reload()"), 'update reloads the page');
+
+  // ---- sw.js: precache completeness + update-safety features ---------------
+  const preBlock = /const PRECACHE = \[([\s\S]*?)\];/.exec(sw);
+  assert.ok(preBlock, 'PRECACHE list found');
+  const precache = [...preBlock[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(precache.includes('./') && precache.includes('./index.html') && precache.includes('./styles.css'));
+  assert.ok(precache.includes('./manifest.webmanifest') && precache.includes('./version.json'));
+  for (const f of srcFiles) assert.ok(precache.includes(`./src/${f}`), `sw precaches src/${f}`);
+  for (const p of precache) {
+    if (p === './') continue;
+    assert.ok(fs.existsSync(path.join(ROOT, p)), `precached file exists: ${p}`);
+  }
+  assert.ok(sw.includes('self.skipWaiting()'), 'new SW activates immediately');
+  assert.ok(sw.includes('self.clients.claim()'), 'new SW takes control of open tabs/pages');
+  assert.ok(sw.includes('caches.delete(key)'), 'old versioned caches are deleted on activate');
+  assert.ok(sw.includes("fetch(req, { cache: 'no-cache' })"), 'SW is network-first with revalidation');
+  assert.ok(sw.includes("new Request(url, { cache: 'reload' })"), 'precache bypasses the HTTP cache');
+  assert.ok(sw.includes('url.origin !== self.location.origin'), 'cross-origin (PeerJS/WebRTC broker) requests are not intercepted');
+  assert.ok(sw.includes('self.registration.scope'), 'SW URLs are resolved against its scope (subpath-safe)');
+  // Every precache entry is relative.
+  for (const p of precache) assert.ok(p.startsWith('./'), `precache entry relative: ${p}`);
+  // tools/serve.mjs knows the manifest MIME type.
+  assert.ok(read('tools/serve.mjs').includes("'.webmanifest': 'application/manifest+json; charset=utf-8'"));
 });
 
 test('projection: touchlines horizontal, depth along +y, height lifts up', () => {
@@ -2352,11 +2473,11 @@ testAsync('online: full room & version mismatch are rejected without breaking th
   assert.equal(oldGuest.phase, 'failed');
   assert.equal(oldGuest.errorCode, 'version');
   assert.ok(oldGuest.errorText.includes('VERSION MISMATCH'), oldGuest.errorText);
-  assert.ok(oldGuest.errorText.includes('host protocol v1 (app 3.0.0)'), oldGuest.errorText);
-  assert.ok(oldGuest.errorText.includes('yours v1 (app 0.0.1)'), oldGuest.errorText);
+  assert.ok(oldGuest.errorText.includes(`host (protocol v1, app 3.0.0, build ${CONFIG.net.build})`), oldGuest.errorText);
+  assert.ok(oldGuest.errorText.includes(`yours (protocol v1, app 0.0.1, build ${CONFIG.net.build})`), oldGuest.errorText);
   assert.equal(host.phase, 'host-waiting', 'host stays in the room after rejecting an incompatible guest');
   assert.equal(host.errorCode, 'version');
-  assert.ok(host.errorText.includes('opponent protocol v1 (app 0.0.1)'), host.errorText);
+  assert.ok(host.errorText.includes(`opponent (protocol v1, app 0.0.1, build ${CONFIG.net.build})`), host.errorText);
   assert.equal(hh.log.hostMatch.length, 0, 'no match started for the incompatible guest');
 
   // A protocol-version mismatch is rejected the same way.
@@ -2368,6 +2489,18 @@ testAsync('online: full room & version mismatch are rejected without breaking th
   assert.equal(protoGuest.errorCode, 'version');
   assert.ok(protoGuest.errorText.includes('VERSION MISMATCH'));
   assert.equal(host.phase, 'host-waiting');
+
+  // A stale cached build (same protocol + app version, older build id) is rejected too.
+  const buildCfg = { ...CONFIG, net: { ...CONFIG.net, build: '2020-01-01.0' } };
+  const buildGuest = new OnlineSession(buildCfg, makeHooks().hooks, { getPeerCtor: () => hub.ctor(), now: () => clock.t });
+  buildGuest.join(host.code);
+  await flush(8);
+  assert.equal(buildGuest.phase, 'failed');
+  assert.equal(buildGuest.errorCode, 'version');
+  assert.ok(buildGuest.errorText.includes(`host (protocol v1, app 3.0.0, build ${CONFIG.net.build})`), buildGuest.errorText);
+  assert.ok(buildGuest.errorText.includes('yours (protocol v1, app 3.0.0, build 2020-01-01.0)'), buildGuest.errorText);
+  assert.equal(host.phase, 'host-waiting');
+  assert.ok(host.errorText.includes('opponent (protocol v1, app 3.0.0, build 2020-01-01.0)'), host.errorText);
 
   // A compatible guest joins the same room afterwards.
   const gh = makeHooks();
