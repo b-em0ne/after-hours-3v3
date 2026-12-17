@@ -374,7 +374,7 @@ export class Renderer {
     this.SX = this.proj.scaleX;
     this.SY = this.proj.scaleY;
     this.PZ = this.proj.heightScale;
-    this.groundY0 = this.proj.farY; // 132
+    this.groundY0 = this.proj.farY; // 118 (far touchline)
 
     canvas.width = this.cfg.view.width;
     canvas.height = this.cfg.view.height;
@@ -392,7 +392,13 @@ export class Renderer {
     this.barrierW = Math.ceil(this.L + travel * 0.92) + 16;
     this.roadW = Math.ceil(this.L + travel * 0.85) + 80;
     this.groundW = Math.ceil(travel) + this.L + 4;
-    this.groundH = this.H - this.groundY0; // 228
+    // Backdrop art is authored in a 132px-tall band; it is squashed to fit the
+    // space above the far touchline (bgScale = groundY0 / 132). The ground layer
+    // art keeps its 228px authoring height and is stretched from groundY0 to the
+    // bottom of the screen so the pitch band gets taller too.
+    this.groundArtH = 228; // authored ground layer height (pitch rows 0..220 + foreground strip)
+    this.groundH = this.H - this.groundY0; // 242 destination height on the logical canvas
+    this.bgScale = this.groundY0 / 132;
     this.mapMeta = this.cfg.theme.maps || {
       dusk: { id: 'dusk', name: 'DUSK', emblem: ['AFTER HOURS', 'STREET 3V3'] },
     };
@@ -1218,13 +1224,15 @@ export class Renderer {
   _buildGround(mapId = 'dusk') {
     const morning = mapId === 'morning';
     const w = this.groundW;
-    const h = this.groundH; // 228
+    const h = this.groundArtH; // 228 authored rows; stretched to this.groundH when drawn
     const layer = mkLayer(w, h);
     const x = layer.x;
     const c = layer.x; // helpers below take a 2D context
     const SX = this.SX;
-    const SY = this.SY;
     const P = this.P;
+    // Source-art y scale chosen so that after the vertical stretch on draw the
+    // markings line up with _screenGroundY(worldY) = groundY0 + worldY * SY.
+    const SY = (this.SY * this.groundArtH) / this.groundH;
     const camMin = this.proj.camMinX;
     const LX = (worldX) => (worldX - camMin) * SX;
     const LY = (worldY) => worldY * SY;
@@ -1562,15 +1570,15 @@ export class Renderer {
   // ================================================================== GOALS
   _buildGoalSprite(accent, mirror) {
     // Tall enough for the wider goal mouth: nearBase = 70 + 2*goalHalfWidth*SY.
-    const W = 68;
-    const H = 166;
-    const { c, x } = mkLayer(W, H);
-    const ax = 58;
-    const ay = 70;
     const P = this.P;
     const SX = this.SX;
     const SY = this.SY;
     const PZ = this.PZ;
+    const W = 68;
+    const H = Math.ceil(70 + P.goalHalfWidth * 2 * SY + 12);
+    const { c, x } = mkLayer(W, H);
+    const ax = 58;
+    const ay = 70;
     const depth = P.goalDepth * SX; // 43.75
     const farBase = ay;
     const nearBase = ay + P.goalHalfWidth * 2 * SY; // 62.5 lower
@@ -1880,9 +1888,22 @@ export class Renderer {
     const scroll = clamp((camX - this.proj.camMinX) * this.SX, 0, this.travel);
     c.save();
     if (fx) c.translate(fx.shakeX, fx.shakeY);
+    // Cinematic celebration camera: zoom in around the screen centre and shift
+    // the view up toward the celebrating players at the far wire fence.
+    const zoom = eng.camZoom === undefined ? 1 : eng.camZoom;
+    const panY = eng.camPanY === undefined ? 0 : eng.camPanY;
+    if (zoom !== 1 || panY !== 0) {
+      c.translate(this.L / 2, this.H / 2 + panY);
+      c.scale(zoom, zoom);
+      c.translate(-this.L / 2, -this.H / 2);
+    }
 
     // ---- background parallax (active map theme) ----
+    // Backdrop art is authored for a 132px band and squashed vertically to end
+    // exactly at the far touchline (groundY0), so the pitch band can start higher.
     const theme = this.themes[eng.map] || this.theme;
+    c.save();
+    c.scale(1, this.bgScale);
     c.drawImage(theme.sky, 0, 0);
     c.drawImage(theme.skyline, -Math.round(scroll * 0.12), 0);
     c.drawImage(theme.buildings, -Math.round(scroll * 0.3), 0);
@@ -1896,10 +1917,11 @@ export class Renderer {
     this._drawCrowd(c, scr92, eng.time, theme);
     c.drawImage(theme.barrier, -scr92, 0);
     if (theme.id === 'morning') this._drawSpeakerNotes(c, scr92, eng.time, theme);
+    c.restore();
 
-    // ---- scrolling pitch ----
+    // ---- scrolling pitch (authored 228 rows, stretched to fill groundY0..H) ----
     const goff = Math.round(scroll);
-    c.drawImage(theme.ground, goff, 0, this.L, this.groundH, 0, this.groundY0, this.L, this.groundH);
+    c.drawImage(theme.ground, goff, 0, this.L, this.groundArtH, 0, this.groundY0, this.L, this.groundH);
 
     this._drawGoals(c, camX, theme);
     this._drawAimIndicators(c, alpha, camX);
@@ -1995,7 +2017,8 @@ export class Renderer {
   _drawShadows(c, alpha, camX) {
     const eng = this.engine;
     const bank = this.bank;
-    const shadow = bank.getShadow(0);
+    // Bigger characters get the larger soft shadow (26x10 logical px).
+    const shadow = bank.getShadow(1);
     const sw = shadow.width;
     const sh = shadow.height;
     for (const p of eng.players) {
@@ -2109,26 +2132,26 @@ export class Renderer {
     if (this.engine.ball.holder === p) {
       this._drawBall(c, alpha, camX);
     }
-    // Stun stars orbit above the head
+    // Stun stars orbit above the (bigger) head
     if (p.state === 'stunned') {
       const t = this.engine.time * 6 + p.idx;
       const hx = sx;
-      const hy = gy - lift - 36;
+      const hy = gy - lift - 51;
       const star = bank.star;
       for (let s = 0; s < 3; s++) {
         const a = t + s * 2.094;
-        const ox = Math.cos(a) * 8;
-        const oy = Math.sin(a) * 2.6;
+        const ox = Math.cos(a) * 11;
+        const oy = Math.sin(a) * 3.2;
         c.drawImage(star, Math.round(hx + ox - 4), Math.round(hy + oy - 4));
       }
     }
-    // small save flash pixels
+    // small save flash pixels around the head/gloves
     if (p.saveFlash > 0) {
       const a = Math.min(1, p.saveFlash * 2.4);
       c.globalAlpha = a;
-      rect(c, sx - 1, gy - lift - 48, 2, 2, '#fff5c8');
-      rect(c, sx - 6, gy - lift - 44, 2, 2, '#ffe08c');
-      rect(c, sx + 5, gy - lift - 43, 2, 2, '#ffe08c');
+      rect(c, sx - 1, gy - lift - 63, 2, 2, '#fff5c8');
+      rect(c, sx - 8, gy - lift - 58, 2, 2, '#ffe08c');
+      rect(c, sx + 7, gy - lift - 57, 2, 2, '#ffe08c');
       c.globalAlpha = 1;
     }
     void cfg;
@@ -2163,7 +2186,7 @@ export class Renderer {
       const lift = Math.round(iz * this.PZ);
       const bob = Math.round(Math.sin(time * 6.5 + team) * 1.4);
       const marker = bank.getMarker(team);
-      const top = gy - lift - (p.isGK ? 37 : 41);
+      const top = gy - lift - 53; // clear of the taller 40x60 sprite
       c.drawImage(marker, sx - 4, top - 9 + bob);
       const label = team === 0 ? 'P1' : 'P2';
       const col = team === 0 ? '#ffd27a' : '#9af5ff';
@@ -2202,8 +2225,8 @@ export class Renderer {
         if (sx >= 8 && sx <= this.L - 8) continue;
         const gy = this._screenGroundY(iy);
         const ay = clamp(
-          Math.round(gy - iz * this.PZ - 34) + Math.round(Math.sin(time * 7 + idx + team * 1.6) * 1.5),
-          148,
+          Math.round(gy - iz * this.PZ - 42) + Math.round(Math.sin(time * 7 + idx + team * 1.6) * 1.5),
+          150,
           340,
         );
         lists[sx < 8 ? 'left' : 'right'].push({ team, idx, p, ay, light });
@@ -2250,7 +2273,7 @@ export class Renderer {
       const textW = measurePixelText(p.text, 2);
       const popRise = p.rise;
       const x0 = clamp(Math.round(sx - textW / 2), 6, L - 6 - textW);
-      const y0 = Math.round(gy - 42 - popRise);
+      const y0 = Math.round(gy - 58 - popRise);
       let a = 1;
       if (k < 0.25) a = k / 0.25;
       else if (k > 0.9) a = (1 - k) / 0.1;

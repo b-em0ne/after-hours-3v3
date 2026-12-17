@@ -143,6 +143,9 @@ export class MatchEngine {
 
     this.camX = cfg.projection.menuCamX;
     this.camVel = 0;
+    this.camZoom = 1; // 1 normally; zooms in during the goal celebration
+    this.camPanY = 0; // logical px vertical shift during the celebration camera
+    this.celebration = null; // { team, fenceY, members: [{ id, x, y, reached }] }
     this.ballController = null;
     this.lastCompletedPass = { passerId: -1, receiverId: -1, team: -1, time: -100 };
     this.passChain = [0, 0];
@@ -221,6 +224,9 @@ export class MatchEngine {
     }
     this.camX = this.cfg.projection.menuCamX;
     this.camVel = 0;
+    this.camZoom = 1;
+    this.camPanY = 0;
+    this.celebration = null;
     this.ballController = null;
     this.clearRawInputs();
   }
@@ -247,6 +253,9 @@ export class MatchEngine {
     this.winner = -1;
     this.goalInfo = null;
     this.matchOverAfterCelebrate = false;
+    this.celebration = null;
+    this.camZoom = 1;
+    this.camPanY = 0;
     this.goFlashTimer = 0;
     this.endedTime = 0;
     this.passChain = [0, 0];
@@ -273,7 +282,8 @@ export class MatchEngine {
     const cx = P.length * 0.5;
     const cy = P.goalCenterY;
     this.kickoffTeam = kickoffTeam;
-    const midY = [244, D - 244];
+    // Midfielders sit ±135 world y from the centre line (same screen spread on the 900-deep pitch).
+    const midY = [cy - 135, cy + 135];
     for (let team = 0; team < 2; team++) {
       const d = this.attackDir(team);
       const ownX = this.ownGoalX(team);
@@ -290,7 +300,7 @@ export class MatchEngine {
         cy,
         cy,
         midY[team],
-        cy + (team === 0 ? -26 : 26),
+        cy + (team === 0 ? -34 : 34),
       ];
       for (let idx = 0; idx < 4; idx++) {
         const p = this.players[team * 4 + idx];
@@ -372,19 +382,48 @@ export class MatchEngine {
   snapCamera() {
     this.camX = this._cameraTargetX();
     this.camVel = 0;
+    this.camZoom = 1;
+    this.camPanY = 0;
+  }
+
+  /** Cinematic celebration camera: pan to the scoring outfielders at the fence and zoom in. */
+  _celebrationTargetX(zoom) {
+    const cam = this.cfg.projection;
+    let sum = 0;
+    let n = 0;
+    if (this.celebration && this.celebration.members) {
+      for (const m of this.celebration.members) {
+        const p = this.players[m.id];
+        if (!p) continue;
+        sum += p.x;
+        n++;
+      }
+    }
+    const focusX = n > 0 ? sum / n : this.ball.x;
+    const visW = this.cfg.view.logicalW / (cam.scaleX * zoom);
+    return clamp(focusX - visW * 0.5, cam.camMinX, cam.camMaxX);
   }
 
   _updateCamera(dt) {
+    const cam = this.cfg.projection;
+    const PL = this.cfg.player;
     if (this.state === STATE.MENU) {
-      this.camX = this.cfg.projection.menuCamX;
+      this.camX = cam.menuCamX;
       this.camVel = 0;
+      this.camZoom = 1;
+      this.camPanY = 0;
       return;
     }
-    const cam = this.cfg.projection;
-    const target = this._cameraTargetX();
+    const celebrating = this.state === STATE.CELEBRATE && !!this.celebration;
+    const zoomTarget = celebrating ? PL.celebrationZoom : 1;
+    const panTarget = celebrating ? PL.celebrationPanY : 0;
+    const target = celebrating ? this._celebrationTargetX(zoomTarget) : this._cameraTargetX();
     const [nx, nv] = springStep(this.camX, this.camVel, target, cam.followStiffness, cam.followDamping, dt);
     this.camX = clamp(nx, cam.camMinX, cam.camMaxX);
     this.camVel = nv;
+    const k = Math.min(1, dt * 6.5);
+    this.camZoom += (zoomTarget - this.camZoom) * k;
+    this.camPanY += (panTarget - this.camPanY) * k;
   }
 
   // ---------------------------------------------------------------- raw input
@@ -1082,6 +1121,7 @@ export class MatchEngine {
   onGoal(side) {
     const cfg = this.cfg;
     const P = cfg.pitch;
+    const PL = cfg.player;
     const scoringTeam = side === 'left' ? 1 : 0;
     const conceding = 1 - scoringTeam;
     const ball = this.ball;
@@ -1144,6 +1184,12 @@ export class MatchEngine {
     ball.passTargetId = -1;
     ball.passTeam = -1;
 
+    // Goal celebration: the scoring outfielders sprint to the wire fence along
+    // the far touchline (then celebrate there); their keeper and the conceding
+    // team stay put with celebrate/dejected emotes. Camera zooms toward the group.
+    const fenceY = PL.marginY + 2;
+    const focusX = scorerId >= 0 && this.players[scorerId] ? this.players[scorerId].x : ball.x;
+    const members = [];
     for (const p of this.players) {
       p.charging = false;
       p.charge = 0;
@@ -1153,16 +1199,31 @@ export class MatchEngine {
       p.stateTimer = 0;
       p.slideTimer = 0;
       p.diveTimer = 0;
-      if (p.z <= 0.01) {
-        p.z = 0;
-        p.vz = 0;
-        p.onGround = true;
-      }
+      p.charging = false;
+      // Everyone lands on their feet for the celebration (no mid-air statues).
+      p.z = 0;
+      p.vz = 0;
+      p.onGround = true;
+      p.slideTimer = 0;
+      p.diveTimer = 0;
+      p.state = 'normal';
+      p.stateTimer = 0;
       p.emote = p.team === scoringTeam ? 'celebrate' : 'dejected';
       p.emoteTime = 0;
       p.moveDirX = 0;
       p.moveDirY = 0;
+      p.charge = 0;
+      if (p.team === scoringTeam && !p.isGK) {
+        p.emote = null; // run animation until they reach the fence
+        members.push({
+          id: p.id,
+          x: clamp(p.x * 0.55 + focusX * 0.45 + (p.idx - 2) * 24, PL.marginX + 14, P.length - PL.marginX - 14),
+          y: fenceY,
+          reached: false,
+        });
+      }
     }
+    this.celebration = { team: scoringTeam, fenceY, members };
     this.controlLock = [0, 0];
     this.crowdExcite = 2.5;
     if (this.fx) {
@@ -1216,10 +1277,38 @@ export class MatchEngine {
 
     if (this.state === STATE.CELEBRATE) {
       this.celebrateTimer -= dt;
-      clearIntent(this.idleIntent);
+      for (const p of this.players) clearIntent(this.intents[p.id]);
+      // Scoring outfielders run to their spot at the wire fence and then celebrate.
+      if (this.celebration && this.celebration.members) {
+        const SX = this.cfg.projection.scaleX;
+        const SY = this.cfg.projection.scaleY;
+        for (const m of this.celebration.members) {
+          const p = this.players[m.id];
+          if (!p) continue;
+          const intent = this.intents[p.id];
+          if (m.reached) {
+            p.emote = 'celebrate';
+            continue;
+          }
+          const dx = (m.x - p.x) * SX;
+          const dy = (m.y - p.y) * SY;
+          const d = Math.hypot(dx, dy);
+          if (d < 6) {
+            m.reached = true;
+            p.emote = 'celebrate';
+            p.emoteTime = 0;
+            p.moveDirX = 0;
+            p.moveDirY = 0;
+          } else {
+            intent.moveX = dx / d;
+            intent.moveY = dy / d;
+            intent.celebrateRun = true;
+          }
+        }
+      }
       for (const p of this.players) {
         p.savePrev();
-        p.update(dt, this.idleIntent, this);
+        p.update(dt, this.intents[p.id], this);
       }
       this.ball.savePrev();
       const hit = stepBallPhysics(this, dt);
@@ -1254,6 +1343,7 @@ export class MatchEngine {
       this._updateCamera(dt);
       if (this.celebrateTimer <= 0) {
         this.celebrateTimer = 0;
+        this.celebration = null;
         if (this.matchOverAfterCelebrate) {
           this._finishMatch();
         } else {

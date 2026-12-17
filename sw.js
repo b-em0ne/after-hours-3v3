@@ -17,8 +17,8 @@
 //     project subpath such as https://<user>.github.io/<repository-name>/.
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = '3.1.0';
-const BUILD_ID = '2026-12-18.1';
+const APP_VERSION = '3.2.0';
+const BUILD_ID = '2026-12-18.2';
 const CACHE_PREFIX = 'after-hours-3v3-';
 const CACHE_NAME = `${CACHE_PREFIX}${APP_VERSION}-${BUILD_ID}`;
 

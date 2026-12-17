@@ -43,6 +43,7 @@ const R = P.ballRadius;
 const M = CONFIG.match;
 const L = P.length; // 1280 (2/3 of the old 1920)
 const CX = L / 2; // 640
+const CY = P.goalCenterY; // 450 (center of the wider 900 pitch)
 const VISIBLE = CONFIG.view.logicalW / SX; // 1024 world units
 
 let passed = 0;
@@ -111,9 +112,9 @@ function attackLab(fx = null) {
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([3, 7]);
-  m.place(3, CX - 60, 380);
+  m.place(3, CX - 60, CY);
   m.place(7, L - 200, 180);
-  m.placeBall(CX - 46, 380);
+  m.placeBall(CX - 46, CY);
   m.step(0.08);
   assert.equal(e.ballController && e.ballController.id, 3, 'attack lab: P1 #3 has the ball');
   return m;
@@ -164,22 +165,29 @@ function kickBallIntoGoal(e, side, team, playerId) {
 section('Config, projection & world');
 // ===========================================================================
 
-test('config sanity: short pitch (1280 = 2/3 of 1920), wider goal mouth (280), 640x360 @2x', () => {
+test('config sanity: 1280 x 900 wide pitch, 400-wide goal mouth, slower no-sprint pace, 640x360 @2x', () => {
   assert.equal(CONFIG.view.logicalW, 640);
   assert.equal(CONFIG.view.logicalH, 360);
   assert.equal(CONFIG.view.pixelScale, 2);
   assert.equal(CONFIG.view.width, 1280);
   assert.equal(CONFIG.view.height, 720);
-  assert.equal(P.length, 1280, 'goal-to-goal distance shortened to 2/3 of 1920');
-  assert.equal(P.depth, 760, 'depth unchanged');
-  assert.equal(P.goalHalfWidth, 140, 'wider goal mouth');
-  assert.equal(P.goalHalfWidth * 2, 280);
+  assert.equal(P.length, 1280, 'goal-to-goal depth stays 1280');
+  assert.equal(P.depth, 900, 'pitch widened up/down from 760 to 900');
+  assert.equal(P.goalCenterY, 450);
+  assert.equal(P.goalHalfWidth, 200, 'much wider goal mouth');
+  assert.equal(P.goalHalfWidth * 2, 400);
   assert.ok(P.goalAreaHalfWidth > P.goalHalfWidth, 'goal area is wider than the goal mouth');
   assert.ok(P.penaltyBoxHalfWidth > P.goalAreaHalfWidth, 'penalty box is widest');
+  assert.ok(P.penaltyBoxHalfWidth < P.depth / 2, 'penalty box fits inside the wider pitch');
+  assert.ok(P.goalAreaHalfWidth < P.depth / 2 && P.centerCircleRadius < P.depth / 2);
   assert.equal(P.goalHeight, 140);
   assert.equal(P.goalDepth, 70);
   near(DF, SX / SY, 1e-9, 'depthFactor');
   assert.equal(VISIBLE, 1024);
+  near(SY, 234 / 900, 1e-12, 'scaleY spans 234 logical px over the 900-deep pitch');
+  assert.equal(PR.farY, 118);
+  assert.equal(PR.nearY, 352);
+  near(PR.farY + P.depth * SY, PR.nearY, 1e-9, 'near touchline projection');
   assert.ok(Math.abs(L / VISIBLE - 1.25) < 1e-9, 'playable pitch is 1.25 screens wide');
   assert.ok(L / VISIBLE < 1.6, 'much shorter than the old 1.875-screen pitch');
   assert.equal(PR.camMinX, -P.goalDepth);
@@ -189,11 +197,13 @@ test('config sanity: short pitch (1280 = 2/3 of 1920), wider goal mouth (280), 6
   assert.equal(PR.kickoffCamX, 128);
   assert.equal(PR.menuCamX, PR.kickoffCamX - 8);
   assert.ok(PR.camMaxX - PR.camMinX < VISIBLE, 'camera travel is under one screen with the shorter pitch');
-  // Pitch geometry still fits inside the shorter pitch.
+  // The pitch band is visibly taller too: far touchline moved up from 132 to 118.
+  assert.ok(PR.farY < 132 && PR.nearY === 352, 'wider pitch band on screen');
+  // Pitch geometry still fits inside the shorter length.
   assert.ok(P.penaltyBoxDepth < L / 2 && P.penaltySpotDepth < L / 2 && P.centerCircleRadius < L / 2);
   assert.ok(P.penaltyBoxDepth + P.centerCircleRadius < L / 2, 'penalty box and centre circle do not overlap');
   // AI x-ranges are pitch-scaled by 2/3; shot/pass ranges were retuned for the
-  // shorter pitch; local radii (pressure, spacing) stayed put.
+  // shorter pitch; y offsets widened for the 900 pitch; local radii stayed put.
   assert.equal(CONFIG.ai.shotRange, 190);
   assert.equal(CONFIG.ai.longShotRange, 230);
   assert.equal(CONFIG.ai.closeShotRange, 100);
@@ -202,10 +212,17 @@ test('config sanity: short pitch (1280 = 2/3 of 1920), wider goal mouth (280), 6
   assert.equal(CONFIG.ai.formation.defMin, 123);
   assert.equal(CONFIG.ai.formation.fwdMax, 1033);
   assert.equal(CONFIG.ai.formation.spacingMin, 62);
+  assert.ok(CONFIG.ai.formation.fwdYOffset > 92 && CONFIG.ai.formation.midYSwitch > 135, 'y formation offsets widened');
   assert.ok(CONFIG.ai.passMaxDistance < 265, 'max pass distance shortened for the 1280 pitch');
-  // Characters are slower than the original tuning, and there is no jump.
-  assert.ok(PL.runSpeed <= 290, 'run speed reduced');
-  assert.ok(PL.runSpeed * PL.sprintMultiplier <= 365, 'sprint speed reduced');
+  // Slower single-speed characters, no sprint and no jump.
+  assert.equal(PL.runSpeed, 200, 'run speed slowed from 280 to 200');
+  assert.ok(PL.groundAccel < 2900 && PL.groundDecel < 3900, 'acceleration/deceleration calmer');
+  assert.equal(PL.sprintMultiplier, undefined, 'sprint removed from config');
+  assert.equal(PL.sprintDrain, undefined);
+  assert.equal(PL.sprintRegen, undefined);
+  assert.equal(PL.sprintMinStart, undefined);
+  assert.equal(CONFIG.touch && CONFIG.touch.sprint, undefined, 'no touch sprint config');
+  assert.ok(CONFIG.match && CONFIG.player.celebrationRunSpeed > 1 && CONFIG.player.celebrationZoom > 1, 'celebration run + camera zoom configured');
   assert.equal(PL.jumpVelocity, undefined, 'no jump velocity');
   assert.equal(PL.jumpBuffer, undefined, 'no jump buffer');
   assert.equal(PL.coyoteTime, undefined, 'no coyote time');
@@ -354,13 +371,14 @@ test('projection: touchlines horizontal, depth along +y, height lifts up', () =>
   assert.equal(projectX(CONFIG, CX, PR.kickoffCamX), 320);
   assert.equal(projectGroundY(CONFIG, 0), PR.farY);
   assert.equal(projectGroundY(CONFIG, P.depth), PR.nearY);
-  assert.equal(projectGroundY(CONFIG, P.goalCenterY), 242);
+  assert.equal(projectGroundY(CONFIG, P.goalCenterY), 235);
   near(projectLift(CONFIG, P.goalHeight), 58.8, 1e-6, 'goal height lift');
   near(projectLift(CONFIG, 20), 8.4, 1e-6, 'generic lift');
   near(groundDistScreen(CONFIG, 0, 0, 100, 0), 62.5, 1e-9);
   near(groundDistScreen(CONFIG, 0, 0, 0, 100), 100 * SY, 1e-9);
-  // Goal mouth in logical pixels.
-  near(P.goalHalfWidth * 2 * SY, 81.05, 0.01, 'goal mouth width in logical px');
+  // Wider goal mouth in logical pixels: 400 world y * 0.26 = 104 px (was 81 px).
+  near(P.goalHalfWidth * 2 * SY, 104, 0.01, 'goal mouth width in logical px');
+  assert.ok(P.goalHalfWidth * 2 * SY > 81.05 * 1.2, 'goal mouth at least 20% wider on screen');
 });
 
 // ===========================================================================
@@ -445,7 +463,7 @@ test('kickoff formation: 3v3 shape on the shorter pitch, camera snapped to kicko
 });
 
 // ===========================================================================
-section('Movement, sprint, stamina & freestyle skills (no jumping)');
+section('Movement (single speed, no sprint) & freestyle skills (no jumping)');
 // ===========================================================================
 
 test('8-direction human movement is screen-isotropic and snaps facing', () => {
@@ -453,9 +471,9 @@ test('8-direction human movement is screen-isotropic and snaps facing', () => {
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([3, 7]);
-  m.place(3, CX - 80, 500);
-  m.place(7, L - 200, 380);
-  m.placeBall(CX + 300, 380);
+  m.place(3, CX - 80, CY);
+  m.place(7, L - 200, CY);
+  m.placeBall(CX + 300, CY);
   m.step(0.2);
   assert.equal(e.controlled[0], 3, 'control stays on #3 while the switch lock is active');
   const p = e.players[3];
@@ -463,10 +481,10 @@ test('8-direction human movement is screen-isotropic and snaps facing', () => {
   const y0 = p.y;
 
   m.hold(0, { moveX: 1, moveY: 0 });
-  m.step(0.4);
+  m.step(0.5);
   near(p.vx, PL.runSpeed, 0.8, 'horizontal top speed');
   near(p.vy, 0, 1e-6);
-  assert.ok(p.x - x0 > 80, 'moved right');
+  assert.ok(p.x - x0 > 55, 'moved right at the slower run speed');
   near(p.speedLogical, PL.runSpeed * SX, 0.6, 'horizontal logical speed');
 
   m.hold(0, { moveX: 0, moveY: -1 });
@@ -491,66 +509,67 @@ test('8-direction human movement is screen-isotropic and snaps facing', () => {
   near(p.speedLogical, 0, 0.5, 'stops when keys released');
 });
 
-test('slower characters: run and sprint speeds match tuning, margins clamp', () => {
+test('slower single-speed characters: run speed matches tuning, sprint input ignored, margins clamp', () => {
   const m = live2P();
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([3, 7]);
-  m.place(7, L - 300, 380);
+  m.place(7, L - 300, CY);
   const p = e.players[3];
   const clampLab = (x, y) => {
     m.place(3, x, y);
-    m.placeBall(CX + 40, 380);
+    m.placeBall(CX + 40, CY);
     m.step(0.05);
   };
-  // Top speed sanity: clearly slower than the old 330 / 435 tuning.
-  clampLab(L - 140, 700);
+  // "Sprint" is gone: holding the old sprint input changes nothing.
+  clampLab(CX - 100, CY);
+  m.hold(0, { moveX: 1, moveY: 0, sprintHeld: true });
+  m.step(0.8);
+  assert.equal(p.sprinting, false, 'never enters a sprint state');
+  near(p.vx, PL.runSpeed, 0.8, 'sprint input does not exceed the slower run speed');
+  assert.equal(p.stamina, PL.staminaMax, 'stamina no longer drains');
+  // Walk into the bottom-right corner: clamps at the margins even with the wider field.
+  clampLab(L - 70, P.depth - 70);
   m.hold(0, { moveX: 1, moveY: 1, sprintHeld: true });
-  m.step(1.0);
-  assert.ok(p.sprinting === true);
+  m.step(0.9);
   near(p.x, L - PL.marginX, 0.01, 'clamped at right margin');
   near(p.y, P.depth - PL.marginY, 0.01, 'clamped at near margin');
-  // Sprint into the top-left corner.
-  clampLab(120, 120);
+  // Walk into the top-left corner.
+  clampLab(70, 70);
   m.hold(0, { moveX: -1, moveY: -1, sprintHeld: true });
-  m.step(1.0);
+  m.step(0.9);
   near(p.x, PL.marginX, 0.01, 'clamped at left margin');
   near(p.y, PL.marginY, 0.01, 'clamped at far margin');
 });
 
-test('sprint: faster than running, drains stamina, regen delay, minimum stamina gate', () => {
+test('no sprint: skill burst is the only extra gear (≈1.17x run speed)', () => {
   const m = live2P();
   m.lockControl(3, 3, 30);
   m.park([3, 7]);
-  m.place(3, 260, 380);
-  m.place(7, L - 220, 180);
-  m.placeBall(CX + 260, 380);
+  m.place(3, CX - 120, CY);
+  m.place(7, L - 220, CY - 160);
+  m.placeBall(CX + 260, CY);
   const p = m.engine.players[3];
-  m.step(0.05);
+  m.step(0.08);
+  m.hold(0, { moveX: 1, moveY: 0 });
+  m.step(0.6);
+  near(p.vx, PL.runSpeed, 0.8, 'plain running at the single run speed');
+  // Holding the old sprint input keeps the exact same speed and full stamina.
   m.hold(0, { moveX: 1, sprintHeld: true });
   m.step(0.5);
-  assert.equal(p.sprinting, true);
-  near(p.vx, PL.runSpeed * PL.sprintMultiplier, 1.2, 'sprint top speed');
-  near(p.speedLogical, PL.runSpeed * PL.sprintMultiplier * SX, 1.0, 'sprint logical speed');
-  assert.ok(p.vx > PL.runSpeed + 40, 'sprint is noticeably faster than running');
-  assert.ok(p.stamina < PL.staminaMax - 8, 'stamina drained while sprinting');
-  const drained = PL.staminaMax - p.stamina;
-  near(drained, PL.sprintDrain * 0.5, 2.5, 'drain rate ≈ config');
-  // Stop sprinting: regen delay blocks immediate recovery.
-  m.hold(0, { moveX: 0, sprintHeld: false });
-  const st0 = p.stamina;
-  m.step(0.2);
-  near(p.stamina, st0, 0.01, 'no regen during regen delay');
-  m.step(0.8);
-  assert.ok(p.stamina > st0 + 8, 'stamina regenerates after the delay');
+  near(p.vx, PL.runSpeed, 0.8, 'held sprint input ignored');
   assert.equal(p.sprinting, false);
-  // Cannot start a sprint below sprintMinStart (hold regen off for the check).
-  p.stamina = 0;
-  p.sprintRegenDelay = 5;
-  m.hold(0, { moveX: -1, sprintHeld: true });
+  assert.equal(p.stamina, PL.staminaMax, 'no stamina drain');
+  assert.equal(PL.sprintMultiplier, undefined, 'no sprint multiplier in config');
+  assert.equal(PL.sprintDrain, undefined, 'no sprint drain in config');
+  assert.equal(PL.sprintMinStart, undefined, 'no sprint gate in config');
+  // The freestyle skill gives a short 17% burst above running.
+  m.raw[0].skillDown = true;
+  m.step(DT);
+  m.raw[0].skillDown = false;
   m.step(0.12);
-  assert.equal(p.sprinting, false, 'sprint blocked at low stamina');
-  assert.ok(Math.abs(p.vx) <= PL.runSpeed + 0.5, 'capped at run speed');
+  near(p.vx, PL.runSpeed * PL.skill.speedBoost, 1.5, 'skill burst top speed');
+  assert.ok(p.vx > PL.runSpeed * 1.1 && p.vx < PL.runSpeed * 1.25, 'skill is the only modest speed burst');
 });
 
 test('SKILL (Space): never jumps, cycles stepover → spin → flick, bursts and cools down', () => {
@@ -561,7 +580,7 @@ test('SKILL (Space): never jumps, cycles stepover → spin → flick, bursts and
   m.park([3, 7]);
   m.place(3, CX - 80, 420);
   m.place(7, L - 200, 200);
-  m.placeBall(CX + 360, 380); // far from the ball: pure freestyle move
+  m.placeBall(CX + 360, CY); // far from the ball: pure freestyle move
   m.step(0.08);
   const p = e.players[3];
   const S = PL.skill;
@@ -581,14 +600,14 @@ test('SKILL (Space): never jumps, cycles stepover → spin → flick, bursts and
   assert.ok(e.crowdExcite >= 0.3, 'crowd buzzes');
   m.raw[0].skillDown = false;
 
-  // Keep moving: skill speed is above normal run speed but below sprint speed,
-  // and the player never leaves the ground.
+  // Keep moving: skill speed is a modest burst above the single run speed and
+  // the player never leaves the ground.
   let maxZ = 0;
   m.step(0.25);
   maxZ = Math.max(maxZ, p.z);
   assert.ok(p.skillTimer > 0, 'still mid-skill');
   near(p.vx, PL.runSpeed * S.speedBoost, 1.5, 'boosted top speed during the skill');
-  assert.ok(p.vx < PL.runSpeed * PL.sprintMultiplier, 'skill is slower than sprinting');
+  assert.ok(p.vx < PL.runSpeed * 1.25, 'skill burst is modest (no sprint tier anymore)');
   assert.ok(p.vx > PL.runSpeed, 'skill is faster than plain running');
   assert.equal(p.onGround, true);
   assert.ok(Math.abs(p.y - y0) < 0.01, 'burst stays on the chosen line');
@@ -800,7 +819,7 @@ test('combos need quick two-direction taps; plain Skill still cycles stepover �
 
   // Combos do not disturb the plain cycle: plain 0 → combo → plain 1 → plain 2 → plain 0.
   const m3 = skillLab();
-  m3.placeBall(CX + 360, 380); // ball out of reach for these freestyle checks
+  m3.placeBall(CX + 360, CY); // ball out of reach for these freestyle checks
   m3.raw[0].skillDown = true;
   m3.step(DT);
   m3.raw[0].skillDown = false;
@@ -973,10 +992,10 @@ test('G passes to the teammate matching the held direction and switches control'
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([1, 2, 3, 7]);
-  m.place(3, CX - 120, 380);
+  m.place(3, CX - 120, CY);
   m.place(2, CX + 40, 330);
   m.place(1, CX + 40, 440);
-  m.placeBall(CX - 106, 380);
+  m.placeBall(CX - 106, CY);
   m.step(0.1);
   doPass(m, 0, 1, -1);
   const b = e.ball;
@@ -1003,11 +1022,11 @@ test('pass direction picks the other teammate when aiming down-right', () => {
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([1, 2, 3, 7]);
-  m.place(3, CX - 120, 380);
-  m.place(2, CX + 40, 330);
-  m.place(1, CX + 40, 440);
-  m.placeBall(CX - 106, 380);
-  m.step(0.1);
+  for (const ai of e.teamAIs) ai._moveToward = () => 0; // teammates hold their scripted spots
+  m.place(3, CX - 120, CY);
+  m.place(2, CX + 40, CY - 55);
+  m.place(1, CX + 40, CY + 55);
+  m.placeBall(CX - 106, CY);
   doPass(m, 0, 1, 1);
   assert.equal(e.ball.lastKickType, 'pass');
   assert.equal(e.ball.passTargetId, 1, 'aiming down-right selects DEF below');
@@ -1020,11 +1039,11 @@ test('passing without holding a direction uses the best open teammate ahead', ()
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([1, 2, 3, 7]);
-  m.place(3, CX - 120, 380);
-  m.place(2, CX + 175, 340);
-  m.place(1, CX - 160, 520);
-  m.placeBall(CX - 106, 380);
-  m.step(0.1);
+  for (const ai of e.teamAIs) ai._moveToward = () => 0;
+  m.place(3, CX - 120, CY);
+  m.place(2, CX + 175, CY - 60);
+  m.place(1, CX - 160, CY + 60);
+  m.placeBall(CX - 106, CY);
   doPass(m, 0, 0, 0);
   assert.equal(e.ball.lastKickType, 'pass');
   assert.equal(e.ball.passTargetId, 2, 'prefers the forward option');
@@ -1034,7 +1053,7 @@ test('AI pass selection ignores the goalkeeper unless explicitly aimed at', () =
   const m = attackLab();
   const e = m.engine;
   // Keeper right behind the passer, one teammate ahead and one off to the side.
-  m.place(0, CX - 165, 380);
+  m.place(0, CX - 165, CY);
   m.place(2, CX + 190, 330);
   m.place(1, CX - 60, 600);
   m.step(0.05);
@@ -1057,11 +1076,13 @@ test('fresh pass cannot be poached by a teammate standing on the passer', () => 
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([1, 2, 3, 7]);
-  m.place(3, CX - 120, 380);
-  m.place(2, CX + 100, 350);
-  m.place(1, CX - 78, 380); // right next to the ball, between passer and target
-  m.placeBall(CX - 106, 380);
-  m.step(0.1);
+  for (const ai of e.teamAIs) ai._moveToward = () => 0;
+  m.place(3, CX - 120, CY);
+  m.place(2, CX + 100, CY - 45);
+  m.place(1, CX - 78, CY); // right next to the ball, between passer and target
+  m.place(7, L - 200, CY - 160); // opponent far away so the forward target is clearly the best option
+  m.placeBall(CX - 106, CY);
+  m.step(0.05);
   doPass(m, 0, 1, -1);
   assert.equal(e.ball.lastKickType, 'pass');
   assert.equal(e.ball.passTargetId, 2);
@@ -1079,11 +1100,12 @@ test('three completed passes in a row trigger the GREAT PASS! pop-up', () => {
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([1, 2, 3, 7]);
-  m.place(3, CX - 120, 380);
-  m.place(2, CX, 320);
-  m.place(1, CX, 440);
-  m.placeBall(CX - 106, 380);
-  m.step(0.1);
+  for (const ai of e.teamAIs) ai._moveToward = () => 0; // receivers hold their spots for the scripted triangle
+  m.place(3, CX - 120, CY);
+  m.place(2, CX, CY - 85);
+  m.place(1, CX, CY + 85);
+  m.placeBall(CX - 106, CY);
+  m.step(0.05);
 
   // Pass 1: FWD #3 -> MID #2 (aim up-right).
   doPass(m, 0, 1, -1);
@@ -1121,11 +1143,11 @@ test('manual switch cycles outfield players with G and locks auto-switching', ()
   const e = m.engine;
   m.lockControl(3, 3, 0);
   m.park([1, 2, 3, 7]);
-  m.place(3, CX - 120, 380);
+  m.place(3, CX - 120, CY);
   m.place(2, CX + 180, 300);
   m.place(1, CX - 220, 520);
   m.place(7, L - 160, 280);
-  m.placeBall(CX - 80, 380); // 40 world ≈ 25 logical px from #3: too far to pass, close enough to keep control
+  m.placeBall(CX - 80, CY); // 40 world ≈ 25 logical px from #3: too far to pass, close enough to keep control
   m.step(0.05);
   assert.equal(e.controlled[0], 3);
   assert.equal(e.controlLock[0], 0);
@@ -1154,11 +1176,11 @@ test('auto-control follows a pass in flight to its receiver and back to nearest'
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([1, 2, 3, 7]);
-  m.place(3, CX - 120, 380);
-  m.place(2, CX + 140, 360);
-  m.place(1, CX - 220, 520);
-  m.placeBall(CX - 106, 380);
-  m.step(0.1);
+  for (const ai of e.teamAIs) ai._moveToward = () => 0;
+  m.place(3, CX - 120, CY);
+  m.place(2, CX + 140, CY - 40);
+  m.place(1, CX - 220, CY + 60);
+  m.placeBall(CX - 106, CY);
   doPass(m, 0, 1, 0);
   assert.equal(e.controlled[0], 2, 'control jumps to pass target immediately');
   // Loose ball near #1 after lock expiry switches control to #1 when he is nearest.
@@ -1182,9 +1204,9 @@ test('slide tackle (H): slides, stuns the ball carrier, pokes the ball, shows TA
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([3, 7]);
-  m.place(3, CX - 110, 380);
-  m.place(7, CX - 62, 380);
-  m.placeBall(CX - 76, 380); // nearest to P2 #7 so P2 has the ball
+  m.place(3, CX - 110, CY);
+  m.place(7, CX - 62, CY);
+  m.placeBall(CX - 76, CY); // nearest to P2 #7 so P2 has the ball
   m.step(0.08);
   assert.equal(e.ballController && e.ballController.id, 7, 'P2 #7 has close control');
   const p1 = e.players[3];
@@ -1194,7 +1216,7 @@ test('slide tackle (H): slides, stuns the ball carrier, pokes the ball, shows TA
   m.step(DT);
   assert.equal(p1.state, 'slide');
   assert.ok(p1.slideTimer > 0 && p1.slideCooldown > 0);
-  assert.ok(p1.vx > 500, 'slide launches at slideSpeed');
+  near(p1.vx, PL.slideSpeed, 20, 'slide launches at the slower slideSpeed');
   m.clearRaw(0);
   assert.ok(m.stepUntil((en) => en.players[3].stats.tackles >= 1, 0.4), 'slide connected');
   assert.equal(p2.state, 'stunned', 'victim stumbled');
@@ -1220,9 +1242,9 @@ test('slide cannot be spammed during cooldown (and there is no jump to dodge wit
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([3, 7]);
-  m.place(3, CX - 110, 380);
-  m.place(7, L - 220, 380);
-  m.placeBall(CX + 160, 380);
+  m.place(3, CX - 110, CY);
+  m.place(7, L - 220, CY);
+  m.placeBall(CX + 160, CY);
   m.step(0.05);
   const p = e.players[3];
   m.hold(0, { moveX: 1 });
@@ -1253,9 +1275,9 @@ test('P2 slide tackle uses J and works symmetrically', () => {
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([3, 7]);
-  m.place(3, CX - 110, 380);
-  m.place(7, CX - 62, 380);
-  m.placeBall(CX - 96, 380);
+  m.place(3, CX - 110, CY);
+  m.place(7, CX - 62, CY);
+  m.placeBall(CX - 96, CY);
   m.step(0.08);
   assert.equal(e.ballController && e.ballController.id, 3, 'P1 #3 has the ball');
   m.hold(1, { moveX: -1 });
@@ -1269,7 +1291,7 @@ test('P2 slide tackle uses J and works symmetrically', () => {
 test('a shot can be blocked by an outfield defender in the lane', () => {
   const m = attackLab();
   const e = m.engine;
-  m.place(7, CX + 230, 380); // standing in the shooting lane
+  m.place(7, CX + 230, CY); // standing in the shooting lane
   m.hold(0, { moveX: 1, moveY: 0, shootHeld: true });
   m.step(0.3);
   m.hold(0, { moveX: 0, moveY: 0, shootHeld: false });
@@ -1294,9 +1316,9 @@ test('keeper catches a shot, records a save, WHAT A SAVE! pop-up and control swi
   m.lockControl(3, 3, 30);
   m.park(); // every outfield player out of the shooting lane
   m.place(3, 520, 140); // P1's controlled FWD, well clear of the shot path
-  m.place(0, 50, 380);
-  m.place(7, 480, 380);
-  m.placeBall(280, 380);
+  m.place(0, 50, CY);
+  m.place(7, 480, CY);
+  m.placeBall(280, CY);
   const b = e.ball;
   b.vx = -700;
   b.vy = 0;
@@ -1449,7 +1471,7 @@ test('human keeper distributes with G using a lofted pass to a teammate', () => 
   const e = m.engine;
   m.lockControl(3, 3, 30);
   m.park([1, 2, 3, 7]);
-  m.place(0, 50, 380);
+  m.place(0, 50, CY);
   m.place(2, 520, 300);
   m.place(1, 460, 520);
   const gk = e.players[0];
@@ -1535,19 +1557,44 @@ test('goal: score, celebration, scorer stats, skill pop-up, ball stays in net, k
   assert.ok(e.crowdExcite >= 2);
   for (const p of e.players) {
     assert.equal(p.charging, false);
-    assert.equal(p.emote, p.team === 0 ? 'celebrate' : 'dejected');
+    if (p.team === 1) assert.equal(p.emote, 'dejected', 'conceding team is dejected');
+    else if (p.isGK) assert.equal(p.emote, 'celebrate', 'keeper celebrates from the goal');
+    else assert.equal(p.emote, null, 'scoring outfielders start in run mode toward the fence');
   }
-  // The ball stays in the net during the celebration.
-  m.step(1.0);
+  // Celebration run: scoring outfielders sprint to the wire fence and the
+  // camera zooms in on them; the ball stays in the net.
+  assert.ok(e.celebration && e.celebration.members.length === 3, 'three scoring outfielders run to the fence');
+  const startY = [e.players[1].y, e.players[2].y, e.players[3].y];
+  m.step(0.5);
+  assert.equal(e.state, 'celebrate');
+  for (let i = 0; i < 3; i++) {
+    const p = e.players[1 + i];
+    assert.ok(p.y < startY[i] - 40, `scorer #${p.id} runs toward the far fence`);
+  }
+  assert.ok(e.camZoom > 1.03, 'celebration camera starts zooming in');
+  assert.ok(e.camPanY > 1, 'celebration camera shifts up toward the fence');
+  m.step(0.8);
+  assert.equal(e.state, 'celebrate');
+  for (let i = 0; i < 3; i++) {
+    const p = e.players[1 + i];
+    assert.equal(p.emote, 'celebrate', `scorer #${p.id} celebrates at the fence`);
+    assert.ok(p.y < 60, `scorer #${p.id} reached the wire fence (y=${p.y.toFixed(1)})`);
+    assert.ok(Math.abs(p.y - e.celebration.fenceY) < 12);
+    assert.equal(p.z, 0, 'celebration run stays on the ground');
+  }
+  near(e.camZoom, PL.celebrationZoom, 0.06, 'celebration camera zoomed in');
+  near(e.camPanY, PL.celebrationPanY, 3, 'celebration camera panned up');
   assert.ok(e.ball.x > L, `ball remains in the goal (${e.ball.x.toFixed(1)})`);
   assert.ok(e.ball.x <= L + P.goalDepth - R + 0.01);
-  assert.equal(e.state, 'celebrate');
-  // After the celebration the conceding team kicks off.
+  // After the celebration the conceding team kicks off; camera resets.
   assert.ok(m.stepUntil((en) => en.state === 'countdown', 2.5), 'kickoff countdown begins');
   assert.equal(e.countdownMode, 'kickoff');
   assert.equal(e.kickoffTeam, 1);
   assert.equal(e.countdownTotal, M.kickoffCountdown);
   assert.deepEqual(e.controlled, [3, 3]);
+  near(e.camZoom, 1, 1e-9, 'camera zoom resets at kickoff');
+  assert.equal(e.camPanY, 0, 'camera pan resets at kickoff');
+  assert.equal(e.celebration, null, 'celebration state cleared');
   assert.ok(e.players[3].x < CX && e.players[7].x > CX, 'back to kickoff spots');
   assert.ok(e.ball.x === CX || Math.abs(e.ball.x - CX) < 1, 'ball recentred');
   assert.deepEqual(e.score, [1, 0], 'score is kept');
@@ -2077,7 +2124,7 @@ test('online: snapshots round-trip the renderable state and interpolate', () => 
 
   // Second snapshot after more simulation: interpolation metadata.
   he.ball.holder = null;
-  he.ball.reset(CX, 380);
+  he.ball.reset(CX, CY);
   host.raw[0].moveX = 1;
   host.step(0.3);
   he.camVel = 80;

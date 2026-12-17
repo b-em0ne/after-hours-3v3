@@ -21,7 +21,8 @@ export function createIntent() {
   return {
     moveX: 0,
     moveY: 0,
-    sprintHeld: false,
+    sprintHeld: false, // unused (sprint removed); kept for raw-action shape
+    celebrateRun: false, // internal: goal-celebration run to the fence
     shootHeld: false,
     skillDown: false,
     tackleDown: false,
@@ -34,6 +35,7 @@ export function clearIntent(intent) {
   intent.moveX = 0;
   intent.moveY = 0;
   intent.sprintHeld = false;
+  intent.celebrateRun = false;
   intent.shootHeld = false;
   intent.skillDown = false;
   intent.tackleDown = false;
@@ -616,19 +618,10 @@ export class Player {
       }
     }
 
-    // Sprint + stamina (sprinting is paused while performing a skill move)
-    const wantsSprint =
-      !!intent.sprintHeld &&
-      moving &&
-      !this.charging &&
-      this.skillTimer <= 0 &&
-      !(engine.ball.holder === this && this.isGK === false);
-    if (this.sprinting) {
-      if (!wantsSprint || this.stamina <= 0) this.sprinting = false;
-    } else if (wantsSprint && this.stamina >= PL.sprintMinStart) {
-      this.sprinting = true;
-    }
-    this._regenStamina(dt, this.sprinting);
+    // Sprint was removed: everyone always moves at the single runSpeed (plus
+    // skill bursts); intent.sprintHeld is ignored and stamina stays full.
+    this.sprinting = false;
+    this._regenStamina(dt, false);
 
     // Movement (feet stay on the pitch: no jumping). While a skill is active
     // and no direction key is held, the player glides along the skill's
@@ -638,9 +631,10 @@ export class Player {
     const moveDirX = moving ? movX : gliding ? this.skillDirX : 0;
     const moveDirY = moving ? movY : gliding ? this.skillDirY : 0;
     let maxSpeed = this.isGK ? PL.gkMoveSpeed : PL.runSpeed;
-    if (this.sprinting) maxSpeed *= PL.sprintMultiplier;
     if (this.skillTimer > 0) maxSpeed *= this.skillBoostMul || SK.speedBoost;
     if (this.charging) maxSpeed *= PL.chargeMoveMultiplier;
+    // Celebration run to the fence: a scripted, short burst faster than a run.
+    if (intent.celebrateRun) maxSpeed = PL.runSpeed * PL.celebrationRunSpeed;
     let accel = moving || gliding ? PL.groundAccel : PL.groundDecel;
     if (this.skillTimer > 0) accel *= SK.accelBoost;
     if (this.isGK) accel = PL.gkAccel;
@@ -695,15 +689,12 @@ export class Player {
   }
 
   _regenStamina(dt, sprinting) {
-    const PL = this.cfg.player;
-    if (sprinting) {
-      this.stamina = Math.max(0, this.stamina - PL.sprintDrain * dt);
-      this.sprintRegenDelay = PL.sprintRegenDelay;
-      if (this.stamina <= 0) this.sprinting = false;
-    } else {
-      if (this.sprintRegenDelay > 0) this.sprintRegenDelay -= dt;
-      else this.stamina = Math.min(PL.staminaMax, this.stamina + PL.sprintRegen * dt);
-    }
+    // Sprint + stamina were removed; stamina is kept pinned at max for legacy
+    // snapshots/UI fields.
+    void dt;
+    void sprinting;
+    this.sprinting = false;
+    this.stamina = this.cfg.player.staminaMax;
   }
 
   /**

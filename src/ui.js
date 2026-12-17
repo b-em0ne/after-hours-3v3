@@ -28,9 +28,9 @@ const DIFF_CYCLE = ['easy', 'medium', 'hard'];
 const INPUT_CYCLE = ['desktop', 'mobile'];
 const INPUT_DESC = {
   desktop:
-    'Keyboard: P1 WASD + F shoot · G pass · H tackle · Space skill · L-Shift sprint · P2 arrows + K / L / J / R-Ctrl / R-Shift.',
+    'Keyboard: P1 WASD + F shoot · G pass · H tackle · Space skill · P2 arrows + K / L / J / R-Ctrl. No sprint — one speed for everyone.',
   mobile:
-    'Touch: left joystick moves & aims · right buttons SHOOT (hold), PASS, SKILL, TACKLE, SPRINT toggle. Pad controls P1; P2 keeps the keys.',
+    'Touch: left joystick moves & aims · right buttons SHOOT (hold), PASS, SKILL, TACKLE. Pad controls P1; P2 keeps the keys. No sprint.',
 };
 
 function $(id) {
@@ -42,6 +42,7 @@ export class UI {
     this.game = game;
     this.engine = game.engine;
     this.cfg = game.cfg;
+    void this.cfg;
     game.attachUI(this);
 
     this.stage = $('stage');
@@ -58,8 +59,6 @@ export class UI {
     this.clock = $('clock');
     this.clockTime = $('clock-time');
     this.clockLabel = $('clock-label');
-    this.stamina1 = $('p1-stamina');
-    this.stamina2 = $('p2-stamina');
     this.power1 = $('power-p1');
     this.power2 = $('power-p2');
     this.powerFill1 = $('p1-power-fill');
@@ -190,8 +189,6 @@ export class UI {
     this._clockTextCache = '';
     this._clockLabelCache = '';
     this._clockGoldenCache = null;
-    this._staminaCache = [-1, -1];
-    this._staminaLow = [null, null];
     this._roleCache = ['', ''];
     this._powerCache = [-1, -1];
     this._powerActive = [null, null];
@@ -854,20 +851,9 @@ export class UI {
       this.clock.classList.toggle('golden', eng.goldenGoal);
     }
 
-    // Active player role chips + stamina bars (outfield player being controlled).
+    // Active player role chips (outfield player being controlled). Sprint/stamina removed.
     for (let team = 0; team < 2; team++) {
       const p = eng.activePlayer(team) || players[team * 4];
-      const el = team === 0 ? this.stamina1 : this.stamina2;
-      const pct = Math.round((p.stamina / cfg.player.staminaMax) * 200) / 2;
-      if (pct !== this._staminaCache[team]) {
-        this._staminaCache[team] = pct;
-        el.style.transform = `scaleX(${Math.max(0, Math.min(1, pct / 100))})`;
-      }
-      const low = pct < 22;
-      if (low !== this._staminaLow[team]) {
-        this._staminaLow[team] = low;
-        el.classList.toggle('low', low);
-      }
       const role = p.role + (p.charging ? ' ●' : '');
       if (role !== this._roleCache[team]) {
         this._roleCache[team] = role;

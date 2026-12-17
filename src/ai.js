@@ -152,7 +152,8 @@ export class TeamAI {
     }
     intent.moveX = dx / d;
     intent.moveY = dy / d;
-    intent.sprintHeld = !!(canSprint && d > 68 && p.stamina > 22 && !p.charging);
+    intent.sprintHeld = false; // sprint removed
+    void canSprint;
     return d;
   }
 
@@ -222,7 +223,7 @@ export class TeamAI {
     const maxProg = p.role === 'FWD' ? L - 70 : p.role === 'MID' ? L - 100 : L - 220;
     progT = clamp(progT, minProg, maxProg);
     let tx = ownX + d * progT;
-    let ty = clamp(y, 100, D - 100);
+    let ty = clamp(y, 115, D - 115);
 
     // Spacing: don't stack on top of teammates (or the ball carrier)
     const sx = cfg.projection.scaleX;
@@ -255,7 +256,7 @@ export class TeamAI {
         ty += (signY * (44 - dist + 6)) / sy * 0.9;
       }
     }
-    ty = clamp(ty, 100, D - 100);
+    ty = clamp(ty, 115, D - 115);
     tx = clamp(tx, PL.marginX + 40, L - PL.marginX - 40);
     p.homeX = tx;
     p.homeY = ty;
@@ -301,7 +302,7 @@ export class TeamAI {
         ty = gy + (p.y >= gy ? 31 : -31);
       }
       p.chaseX = clamp(tx, PL.marginX + 27, P.length - PL.marginX - 27);
-      p.chaseY = clamp(ty, 92, D - 92);
+      p.chaseY = clamp(ty, 108, D - 108);
       return;
     }
     // Chase the predicted ball position.
@@ -791,7 +792,7 @@ export class TeamAI {
 
 // Tiny helper kept separate so the dribble target reads clearly above.
 function gym(gy, p, ball) {
-  return clamp(gy + (p.y - gy) * 0.34 + (ball.y - gy) * 0.12, 100, 9999);
+  return clamp(gy + (p.y - gy) * 0.34 + (ball.y - gy) * 0.12, 115, 9999);
 }
 
 export default TeamAI;

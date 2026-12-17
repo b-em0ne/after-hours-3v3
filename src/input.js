@@ -14,7 +14,7 @@ export const PLAYER_MAPS = [
     pass: 'KeyG',
     tackle: 'KeyH',
     skill: 'Space',
-    sprint: 'ShiftLeft',
+    // no sprint (removed)
   },
   {
     up: 'ArrowUp',
@@ -25,7 +25,7 @@ export const PLAYER_MAPS = [
     pass: 'KeyL',
     tackle: 'KeyJ',
     skill: 'ControlRight',
-    sprint: 'ShiftRight',
+    // no sprint (removed)
   },
 ];
 
@@ -134,7 +134,7 @@ export class Input {
     const pressed = this.pressed;
     out.moveX = (held.has(map.right) ? 1 : 0) - (held.has(map.left) ? 1 : 0);
     out.moveY = (held.has(map.down) ? 1 : 0) - (held.has(map.up) ? 1 : 0);
-    out.sprintHeld = held.has(map.sprint);
+    out.sprintHeld = false; // sprint removed; field kept for raw-action shape
     out.shootHeld = held.has(map.shoot);
     out.skillDown = pressed.has(map.skill);
     out.tackleDown = pressed.has(map.tackle);

@@ -53,7 +53,7 @@ If Git asks you to sign in, use **Git Credential Manager** (the browser window t
 2. Open DevTools → **Application**:
    - **Manifest**: name "After Hours 3v3 — Street Football", 4 icons, installability shows no errors.
    - **Service Workers**: `sw.js` is *activated and running* with scope `https://<you>.github.io/<repository-name>/`.
-   - **Cache Storage**: one cache named `after-hours-3v3-3.1.0-2026-12-18.1` (version + build).
+   - **Cache Storage**: one cache named `after-hours-3v3-3.2.0-2026-12-18.2` (version + build).
    - **Network → Offline**, then reload: the game still boots and 1P vs CPU still plays.
 3. Check `https://<you>.github.io/<repository-name>/version.json` shows the current `version` and `build`.
 4. Press `F3` in-game: the STATE line shows the build.
@@ -89,7 +89,7 @@ Use two real phones (or one phone + one computer for a first pass). Install/visi
 | 1 | Open the app (installed or in browser) → tap **ONLINE** → pick a pitch → tap **CREATE ROOM** | — | A shows a 5-character **ROOM CODE** (no `0/O/1/I/L`) and "Waiting for an opponent…" |
 | 2 | — | Tap **ONLINE** → **JOIN ROOM** → type A's code → **JOIN** | Both go to the countdown, then **GO!** |
 | 3 | | | A's badges: `P1` / `GUEST`; B's badges: `HOST` / `P2`; both show **PING nn ms** under the scoreboard and in the top chip |
-| 4 | Drag the left joystick, tap SHOOT (hold), PASS, SKILL, TACKLE, SPRINT toggle | Do the same | Each phone controls its own team; actions appear on both phones; charging a shot shows on both |
+| 4 | Drag the left joystick, tap SHOOT (hold), PASS, SKILL, TACKLE | Do the same | Each phone controls its own team at the single slower run speed (there is no sprint button); actions appear on both phones; charging a shot shows on both |
 | 5 | Score a goal (or let B score) | | Goal banner/confetti on **both**; conceding side kicks off |
 | 6 | Tap **II PAUSE** (or press Esc on desktop) | — | B sees **HOST PAUSED** and only **LEAVE MATCH**; A sees the host pause card |
 | 7 | Tap **RESUME** | — | Both resume; B's card closes |
@@ -130,7 +130,7 @@ Use two real phones (or one phone + one computer for a first pass). Install/visi
 | Wrong code | Guest joins `ZZZZZ` | `ROOM NOT FOUND — no open room with code ZZZZZ.` |
 | Invalid code | Type `ab0o1` and join | `INVALID CODE — enter the 5-character room code (no 0/O or 1/I/L).` |
 | Full room | A hosts + B joins; phone C tries the same code | C gets `ROOM IS FULL — this room already has a host and a guest.`; A and B keep playing |
-| Version mismatch | Leave one device on an old cached build (or temporarily edit `version.json` only), try to join | `VERSION MISMATCH — host (protocol v1, app 3.1.0, build …), yours (…). Both players need the same game version.` Host stays in the room |
+| Version mismatch | Leave one device on an old cached build (or temporarily edit `version.json` only), try to join | `VERSION MISMATCH — host (protocol v1, app 3.2.0, build …), yours (…). Both players need the same game version.` Host stays in the room |
 | Timeout / disconnect | Turn off Wi-Fi on the guest mid-match, or close the host tab | Within ~6 s the other side returns to the menu with `CONNECTION LOST — no data from the host for 6 s.` / `OPPONENT DISCONNECTED …` (or `HOST CLOSED THE ROOM` on a clean close) |
 | Offline | Turn on airplane mode, open the installed app | Menu, 1P vs CPU and 2P local still work from cache; ONLINE shows a network/timeout message |
 
@@ -150,9 +150,9 @@ Use two real phones (or one phone + one computer for a first pass). Install/visi
 1. Edit the game.
 2. Bump the build everywhere in one command:
    ```powershell
-   npm run bump -- 3.1.0 2026-12-20.1
+   npm run bump -- 3.2.0 2026-12-20.1
    ```
-   (First argument = app version — change it for feature releases; second = unique build id — **must change on every deploy**. The script updates `package.json`, `version.json`, `src/config.js` and `sw.js` cache name together. Without npm: `node tools/bump-version.mjs 3.1.0 2026-12-20.1`.)
+   (First argument = app version — change it for feature releases; second = unique build id — **must change on every deploy**. The script updates `package.json`, `version.json`, `src/config.js` and `sw.js` cache name together. Without npm: `node tools/bump-version.mjs 3.2.0 2026-12-20.1`.)
 3. Run the tests: `npm test` (a sync check fails if any version file is out of step).
 4. Commit and push:
    ```powershell

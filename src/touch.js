@@ -50,7 +50,6 @@ export class TouchControls {
 
     // Button state
     this.shootHeld = false;
-    this.sprintOn = false;
     this.edges = { skillDown: false, tackleDown: false, passDown: false };
     this.holders = new Map(); // action -> Set(pointerId)
     this.actions = makeTouchActions();
@@ -76,7 +75,6 @@ export class TouchControls {
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
     }
     this._setBaseRest();
-    this._refreshSprintBtn();
   }
 
   // ------------------------------------------------------------------ state
@@ -106,13 +104,11 @@ export class TouchControls {
     this._setKnob(0, 0);
     this._setBaseRest();
     this.shootHeld = false;
-    this.sprintOn = false;
     this.edges.skillDown = false;
     this.edges.tackleDown = false;
     this.edges.passDown = false;
     this.holders.clear();
     for (const b of this.buttons) b.classList.remove('pressed');
-    this._refreshSprintBtn();
   }
 
   /** Fill the persistent raw-action object consumed by Game._frame. */
@@ -120,7 +116,7 @@ export class TouchControls {
     const on = this.enabled;
     out.moveX = on && this.joyActive ? this.moveX : 0;
     out.moveY = on && this.joyActive ? this.moveY : 0;
-    out.sprintHeld = on && this.sprintOn;
+    out.sprintHeld = false; // sprint removed
     out.shootHeld = on && this.shootHeld;
     out.skillDown = on && this.edges.skillDown;
     out.tackleDown = on && this.edges.tackleDown;
@@ -232,12 +228,6 @@ export class TouchControls {
     btn.classList.add('pressed');
     if (action === 'shoot') {
       this.shootHeld = true;
-    } else if (action === 'sprint') {
-      // Toggle sprint on each fresh press so the thumb is free for other buttons.
-      if (first) {
-        this.sprintOn = !this.sprintOn;
-        this._refreshSprintBtn();
-      }
     } else if (action === 'pass' || action === 'tackle' || action === 'skill') {
       if (first) this.edges[`${action}Down`] = true;
     }
@@ -258,13 +248,6 @@ export class TouchControls {
     }
   }
 
-  _refreshSprintBtn() {
-    for (const b of this.buttons) {
-      if (b.dataset.touch !== 'sprint') continue;
-      b.setAttribute('aria-pressed', this.sprintOn ? 'true' : 'false');
-      b.classList.toggle('on', this.sprintOn);
-    }
-  }
 }
 
 export default TouchControls;

@@ -733,6 +733,804 @@ function drawHorizontal(c, pal, kind, frame) {
   }
 }
 
+// ===========================================================================
+// BIG DETAILED CHARACTERS — native 40x60 upright sprites and 60x40 slide/dive
+// sprites (players grew ~35% and gained faces, kit patterns, numbers, sock
+// bands, boot accents, keeper gloves and more shading). The pose maths below
+// mirrors the original animations; coordinates are mapped into native space
+// with NX()/NY() so every idle/run/kick/skill/celebrate frame still works.
+// ===========================================================================
+const BIG_W = 40;
+const BIG_H = 60;
+const BIG_OX = 20;
+const BIG_OY = 56;
+const NX = (ox) => 20 + (ox - 14) * 1.36;
+const NY = (oy) => 56 + (oy - 41) * 1.366;
+
+const TINY_DIGITS = {
+  0: ['###', '#.#', '#.#', '#.#', '###'],
+  1: ['.#.', '##.', '.#.', '.#.', '###'],
+  2: ['##.', '..#', '.#.', '#..', '###'],
+  3: ['##.', '..#', '.#.', '..#', '##.'],
+  4: ['#.#', '#.#', '###', '..#', '..#'],
+  5: ['###', '#..', '##.', '..#', '##.'],
+  6: ['.##', '#..', '###', '#.#', '###'],
+  7: ['###', '..#', '.#.', '.#.', '.#.'],
+  8: ['###', '#.#', '###', '#.#', '###'],
+  9: ['###', '#.#', '###', '..#', '##.'],
+};
+
+/** Tiny 3x5 jersey number centred on cx (native pixels). */
+function drawTinyNumber(c, text, cx, y, color) {
+  const str = String(text);
+  const w = str.length * 4 - 1;
+  let x0 = Math.round(cx - w / 2);
+  for (const ch of str) {
+    const rows = TINY_DIGITS[ch];
+    if (!rows) {
+      x0 += 4;
+      continue;
+    }
+    for (let ry = 0; ry < 5; ry++) {
+      for (let rx = 0; rx < 3; rx++) {
+        if (rows[ry][rx] === '#') rect(c, x0 + rx, y + ry, 1, 1, color);
+      }
+    }
+    x0 += 4;
+  }
+}
+
+/** Thick outlined limb in native space: fillW wide colour with a 1px outline. */
+function limbBig(c, x0, y0, x1, y1, col, fillW = 3, outline = OUTLINE) {
+  const pts = linePoints(x0, y0, x1, y1);
+  const ow = fillW + 2;
+  for (const [x, y] of pts) rect(c, x - Math.floor(ow / 2), y - Math.floor(ow / 2), ow, ow, outline);
+  for (const [x, y] of pts) rect(c, x - Math.floor(fillW / 2), y - Math.floor(fillW / 2), fillW, fillW, col);
+  return pts;
+}
+
+function drawArmBig(c, sx, sy, hx, hy, pal, isBack) {
+  const pts = linePoints(sx, sy, hx, hy);
+  const n = pts.length;
+  const fill = 3;
+  // outline first
+  for (const [x, y] of pts) rect(c, x - 2, y - 2, fill + 2, fill + 2, OUTLINE);
+  for (let i = 0; i < n; i++) {
+    const [x, y] = pts[i];
+    const t = n > 1 ? i / (n - 1) : 0;
+    let col;
+    if (pal.isGK) {
+      col = isBack ? pal.kit.primaryDark : pal.kit.primary;
+    } else if (t < 0.4) {
+      col = isBack ? pal.kit.primaryDark : pal.kit.primary;
+      if (t < 0.18 && !isBack) col = pal.kit.primaryLight;
+    } else if (t < 0.55) {
+      col = pal.kit.secondary; // sleeve cuff / armband
+    } else {
+      col = isBack ? pal.skin[2] : pal.skin[1];
+    }
+    rect(c, x - 1, y - 1, fill, fill, col);
+  }
+  const end = pts[pts.length - 1];
+  if (pal.isGK) {
+    // chunky goalkeeper gloves
+    rect(c, end[0] - 3, end[1] - 3, 7, 7, OUTLINE);
+    rect(c, end[0] - 2, end[1] - 2, 5, 5, '#fff8ee');
+    rect(c, end[0] - 1, end[1] - 2, 3, 2, '#ffe9c4');
+    px(c, end[0] + 1, end[1] + 1, pal.kit.accent);
+  } else {
+    // hand / thumb shading
+    rect(c, end[0] - 1, end[1] - 1, 3, 3, isBack ? pal.skin[2] : pal.skin[1]);
+    px(c, end[0], end[1] + 1, isBack ? shade(pal.skin[2], -0.2) : shade(pal.skin[1], -0.2));
+    if (!isBack) px(c, end[0] - 1, end[1] - 1, pal.skin[0]);
+  }
+}
+
+function drawBootBig(c, fx, fy, pal, faceX, isBack) {
+  const toeDir = faceX > 0.3 ? 1 : faceX < -0.3 ? -1 : 0;
+  const x = Math.round(fx);
+  const y = Math.round(fy);
+  const bootCol = isBack ? shade(pal.kit.boots, -0.24) : pal.kit.boots;
+  const bootHi = isBack ? shade(pal.kit.boots, 0.05) : shade(pal.kit.boots, 0.3);
+  const w = toeDir === 0 ? 7 : 8;
+  const ox = toeDir < 0 ? x - 4 : toeDir > 0 ? x - 3 : x - 3;
+  rect(c, ox - 1, y - 3, w + 2, 6, OUTLINE);
+  rect(c, ox, y - 2, w, 4, bootCol);
+  rect(c, ox + 1, y - 2, w - 2, 1, bootHi);
+  // sole
+  rect(c, ox, y + 1, w, 1, shade(bootCol, -0.42));
+  if (toeDir !== 0) {
+    const tx = toeDir > 0 ? ox + w - 1 : ox;
+    rect(c, tx, y - 1, 1, 3, OUTLINE);
+    px(c, tx - toeDir * 2, y, pal.kit.bootAccent);
+    px(c, tx - toeDir * 3, y, pal.kit.bootAccent);
+  } else {
+    px(c, ox + 2, y, pal.kit.bootAccent);
+    px(c, ox + w - 3, y, pal.kit.bootAccent);
+  }
+}
+
+function drawLegBig(c, hipX, hipY, footX, footY, fx, pal, isBack) {
+  const kneeX = Math.round((hipX + footX) / 2 + fx * 1.2);
+  const kneeY = Math.round((hipY + footY) / 2 - 0.6);
+  const skin = isBack ? pal.skin[2] : pal.skin[1];
+  const skinHi = isBack ? pal.skin[1] : pal.skin[0];
+  const sock = isBack ? shade(pal.kit.socks, -0.18) : pal.kit.socks;
+  // thigh (skin) with outline
+  const up = limbBig(c, hipX, hipY, kneeX, kneeY, skin, 3);
+  if (up.length > 2) {
+    px(c, up[1][0] - 1, up[1][1], skinHi);
+    px(c, up[2][0] - 1, up[2][1], skinHi);
+  }
+  // shin / sock
+  const pts = linePoints(kneeX, kneeY, Math.round(footX), Math.round(footY));
+  for (const [x, y] of pts) rect(c, x - 2, y - 2, 5, 5, OUTLINE);
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y] = pts[i];
+    const band = i <= 1 || (pts.length > 6 && i === 2);
+    const col = band ? pal.kit.sockBand : sock;
+    rect(c, x - 1, y - 1, 3, 3, col);
+    if (!isBack && !band && i < pts.length - 2) px(c, x - 1, y - 1, shade(sock, 0.25));
+  }
+  drawBootBig(c, footX, footY + 1, pal, fx, isBack);
+}
+
+function drawTorsoBig(c, pal, x0, y0, w, h, opts) {
+  const { fx, fy, side, twNum } = opts;
+  // outlined rounded block with light/shade
+  rect(c, x0 - 1, y0 - 1, w + 2, h + 2, OUTLINE);
+  px(c, x0 - 1, y0 - 1, 'rgba(0,0,0,0)');
+  rect(c, x0, y0, w, h, pal.kit.primary);
+  // shading: left/top highlights, right/bottom shadow
+  rect(c, x0 + 1, y0, w - 2, 1, pal.kit.primaryLight);
+  rect(c, x0, y0 + 1, 1, h - 2, pal.kit.primaryLight);
+  rect(c, x0 + w - 1, y0 + 1, 1, h - 2, pal.kit.primaryDark);
+  rect(c, x0 + 1, y0 + h - 1, w - 2, 1, pal.kit.primaryDark);
+  // rounded corners in outline colour
+  px(c, x0, y0, OUTLINE);
+  px(c, x0 + w - 1, y0, OUTLINE);
+  px(c, x0, y0 + h - 1, OUTLINE);
+  px(c, x0 + w - 1, y0 + h - 1, OUTLINE);
+
+  // team kit pattern
+  const frontBack = fy < -0.35;
+  if (pal.isGK) {
+    // goalkeeper contrast zig-zag
+    for (let yy = y0 + 2; yy < y0 + h - 1; yy += 3) {
+      px(c, x0 + 2, yy, pal.kit.secondary);
+      px(c, x0 + w - 3, yy + 1, pal.kit.secondary);
+      px(c, x0 + 3, yy + 1, pal.kit.secondary);
+      px(c, x0 + w - 4, yy + 2, pal.kit.secondary);
+    }
+  } else if (pal.team === 1) {
+    // NIGHT OWLS: horizontal chest hoops
+    for (let yy = y0 + 4; yy < y0 + h - 2; yy += 4) rect(c, x0 + 1, yy, w - 2, 2, pal.kit.secondary);
+  } else {
+    // CORNER KINGS: diagonal sash / side stripe
+    if (side > 0.55) {
+      const sx = fx > 0 ? x0 + w - 3 : x0 + 1;
+      rect(c, sx, y0 + 1, 2, h - 2, pal.kit.secondary);
+      px(c, sx + (fx > 0 ? 0 : 1), y0 + 2, pal.kit.primaryLight);
+    } else {
+      rect(c, x0 + 2, y0 + 2, 2, h - 3, pal.kit.secondary);
+      px(c, x0 + 2, y0 + 2, pal.kit.primaryLight);
+      if (w >= 11) rect(c, x0 + w - 4, y0 + 2, 1, h - 3, pal.kit.secondary);
+    }
+  }
+  // collar
+  rect(c, x0 + 2, y0, w - 4, 1, pal.kit.secondary);
+  px(c, x0 + Math.floor(w / 2) - 1, y0 + 1, shade(pal.kit.secondary, -0.2));
+  px(c, x0 + Math.floor(w / 2), y0 + 1, shade(pal.kit.secondary, -0.2));
+  // back number (clear on the back view; hinted on the front for variety)
+  if (frontBack) {
+    drawTinyNumber(c, twNum || pal.number, x0 + w / 2, y0 + 3, pal.kit.secondary);
+  } else if (side <= 0.55 && w >= 11) {
+    // small chest crest on the front
+    px(c, x0 + 2, y0 + h - 4, pal.kit.accent);
+    px(c, x0 + 3, y0 + h - 3, pal.kit.accent);
+  }
+  // hem shadow
+  rect(c, x0 + 1, y0 + h - 2, w - 2, 1, shade(pal.kit.primary, -0.32));
+}
+
+function drawShortsBig(c, txN, twN, y, pal, fx, side) {
+  const sw = twN + 2;
+  const sx0 = Math.round(txN - sw / 2);
+  rect(c, sx0 - 1, y - 1, sw + 2, 8, OUTLINE);
+  px(c, sx0 - 1, y - 1, 'rgba(0,0,0,0)');
+  rect(c, sx0, y, sw, 6, pal.kit.shorts);
+  rect(c, sx0 + 1, y, sw - 2, 1, shade(pal.kit.shorts, 0.24));
+  rect(c, sx0 + 1, y + 5, sw - 2, 1, pal.kit.shortsDark);
+  // waistband
+  rect(c, sx0 + 1, y, sw - 2, 1, pal.kit.shortsDark);
+  // side stripes
+  const stripeX = fx > 0 ? sx0 + sw - 3 : sx0 + 1;
+  rect(c, stripeX, y + 1, 2, 4, pal.kit.secondary);
+  px(c, stripeX + (fx > 0 ? 0 : 1), y + 1, shade(pal.kit.secondary, -0.18));
+  if (side <= 0.55) {
+    px(c, sx0 + 2, y + 3, pal.kit.secondary);
+    px(c, sx0 + sw - 3, y + 3, pal.kit.secondary);
+  }
+}
+
+function drawHeadBig(c, hxIn, hyIn, fx, fy, pal, opts) {
+  const hx = Math.round(hxIn);
+  const hy = Math.round(hyIn);
+  const style = pal.hairStyle % 5;
+  const hair = pal.hair;
+  const hairLight = shade(hair, 0.32);
+  const hairDark = shade(hair, -0.26);
+  const frontBack = fy < -0.35;
+  const mouthOpen = !!(opts && opts.mouthOpen);
+  const side = Math.abs(fx) > 0.55;
+
+  // neck (under the chin)
+  rect(c, hx - 2, hy + 5, 4, 3, OUTLINE);
+  rect(c, hx - 1, hy + 5, 2, 2, shade(pal.skin[2], -0.12));
+
+  // curly / afro blobs behind the head
+  if (style === 1) {
+    const blobs = [
+      [hx - 3, hy - 7, 3.6],
+      [hx + 3, hy - 7, 3.5],
+      [hx - 6, hy - 3, 3.2],
+      [hx + 6, hy - 3, 3.1],
+    ];
+    if (frontBack) blobs.push([hx - 4, hy + 1, 3.0], [hx + 4, hy + 1, 3.0]);
+    else if (fx > 0.3) blobs.push([hx - 6, hy + 1, 2.9]);
+    else if (fx < -0.3) blobs.push([hx + 6, hy + 1, 2.9]);
+    for (const [bx, by, r] of blobs) pixelCircle(c, bx, by, r, hair, OUTLINE);
+    for (const [bx, by] of blobs) {
+      px(c, Math.round(bx - 1), Math.round(by - 1), hairLight);
+      px(c, Math.round(bx + 0), Math.round(by - 2), hairLight);
+      px(c, Math.round(bx + 1), Math.round(by + 1), hairDark);
+    }
+  }
+
+  // head ellipse (outline, 3-tone skin)
+  const rx = 5.7;
+  const ry = 5.4;
+  const inside = (x, y) => {
+    const dx = x - hx;
+    const dy = y - hy;
+    return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1.0;
+  };
+  for (let y = hy - 8; y <= hy + 7; y++) {
+    for (let x = hx - 8; x <= hx + 8; x++) {
+      if (!inside(x, y)) {
+        if (inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1) || inside(x, y + 1)) px(c, x, y, OUTLINE);
+        continue;
+      }
+      const edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1);
+      if (edge) {
+        px(c, x, y, OUTLINE);
+      } else {
+        const lum = (x - hx) * 1.1 + (y - hy) * 0.9;
+        px(c, x, y, lum <= -3 ? pal.skin[0] : lum >= 4 ? pal.skin[2] : pal.skin[1]);
+      }
+    }
+  }
+  // ear on the side away from facing
+  if (style !== 1 && !frontBack) {
+    const ex = fx > 0.3 ? hx - 5 : fx < -0.3 ? hx + 5 : hx - (side ? 0 : 0);
+    if (ex !== hx) {
+      rect(c, ex - 1, hy, 2, 3, OUTLINE);
+      px(c, ex, hy + 1, shade(pal.skin[2], -0.12));
+    }
+  }
+
+  // hair cap (styles 0, 2, 3, 4)
+  if (style !== 1) {
+    const pts = [];
+    const set = new Set();
+    for (let dy = -8; dy <= 3; dy++) {
+      for (let dx = -7; dx <= 7; dx++) {
+        const ex = (dx * dx) / (6.4 * 6.4) + (dy * dy) / (5.9 * 5.9);
+        if (ex > 1.03) continue;
+        let isHair = false;
+        if (dy <= -3) isHair = true;
+        if (frontBack && dy <= 1) isHair = true;
+        if (fx > 0.3 && dx <= -3 && dy <= 0) isHair = true;
+        if (fx < -0.3 && dx >= 3 && dy <= 0) isHair = true;
+        if (dy === -3 && Math.abs(dx) <= 3 && !frontBack) isHair = true;
+        if (isHair) {
+          const X = hx + dx;
+          const Y = hy + dy;
+          pts.push([X, Y]);
+          set.add(`${X},${Y}`);
+        }
+      }
+    }
+    for (const [X, Y] of pts) {
+      for (const [nx, ny] of [[X - 1, Y], [X + 1, Y], [X, Y - 1], [X, Y + 1]]) {
+        if (!set.has(`${nx},${ny}`)) px(c, nx, ny, OUTLINE);
+      }
+    }
+    for (const [X, Y] of pts) px(c, X, Y, hair);
+    // glossy highlights
+    px(c, hx - 3, hy - 5, hairLight);
+    px(c, hx - 2, hy - 6, hairLight);
+    px(c, hx + 0, hy - 7, hairLight);
+    px(c, hx + 2, hy - 7, hairLight);
+    px(c, hx + 4, hy - 5, hairDark);
+    // sideburn shading
+    if (fx > 0.3) px(c, hx - 4, hy, hairDark);
+    if (fx < -0.3) px(c, hx + 4, hy, hairDark);
+  }
+
+  // top bun (style 3)
+  if (style === 3) {
+    const bx = hx - (fx > 0.3 ? 3 : fx < -0.3 ? -3 : 0);
+    pixelCircle(c, bx, hy - 8, 2.7, hair, OUTLINE);
+    px(c, bx - 1, hy - 9, hairLight);
+    px(c, bx + 1, hy - 7, hairDark);
+  }
+
+  // headband (style 2)
+  if (style === 2) {
+    for (let dx = -5; dx <= 5; dx++) {
+      const yy = hy - 3 + (Math.abs(dx) === 5 ? 1 : 0);
+      px(c, hx + dx, yy, pal.kit.accent);
+      if (Math.abs(dx) <= 4) px(c, hx + dx, yy + 1, shade(pal.kit.accent, -0.2));
+    }
+    px(c, hx - 6, hy - 3, OUTLINE);
+    px(c, hx + 6, hy - 3, OUTLINE);
+  }
+
+  // cap (style 4)
+  if (style === 4) {
+    const capCol = pal.kit.accent;
+    const capLight = shade(capCol, 0.32);
+    const capDark = shade(capCol, -0.26);
+    for (let dx = -5; dx <= 5; dx++) {
+      for (let dy = -8; dy <= -3; dy++) {
+        const ex = (dx * dx) / (6.4 * 6.4) + ((dy + 0.8) * (dy + 0.8)) / (5.6 * 5.6);
+        if (ex <= 1.0) {
+          if (dx > 3 && dy > -5) px(c, hx + dx, hy + dy, OUTLINE);
+          else px(c, hx + dx, hy + dy, dy <= -5 ? capLight : capCol);
+        }
+      }
+    }
+    // brim toward facing direction
+    const dir = fx >= 0 ? 1 : -1;
+    const bx = hx + dir * 4;
+    rect(c, dir > 0 ? bx : bx - 6, hy - 4, 7, 2, OUTLINE);
+    rect(c, dir > 0 ? bx + 1 : bx - 5, hy - 3, 5, 1, capDark);
+    px(c, hx, hy - 8, pal.kit.secondary);
+    px(c, hx - 1, hy - 8, pal.kit.secondary);
+  }
+
+  // face
+  if (!frontBack) {
+    const eyeY = hy - 1;
+    const browCol = shade(hair, -0.15);
+    if (side) {
+      const s = fx > 0 ? 1 : -1;
+      const ex = hx + s * 2;
+      // eye white + pupil + brow
+      rect(c, ex, eyeY, 2, 2, '#fff8ee');
+      px(c, ex + (s > 0 ? 1 : 0), eyeY + 1, OUTLINE);
+      px(c, ex + (s > 0 ? 0 : 1), eyeY, OUTLINE);
+      px(c, ex - (s > 0 ? 0 : 0), eyeY - 2, browCol);
+      px(c, ex + s, eyeY - 2, browCol);
+      // nose + cheek
+      px(c, hx + s * 4, hy + 1, shade(pal.skin[2], -0.22));
+      px(c, hx + s * 2, hy + 2, shade(pal.skin[0], 0.15));
+      // mouth
+      if (mouthOpen) {
+        rect(c, hx + s * 2 - (s < 0 ? 2 : 0), hy + 4, 3, 2, OUTLINE);
+        px(c, hx + s * 2 - (s < 0 ? 1 : -1), hy + 5, '#b84a5a');
+      } else {
+        px(c, hx + s * 2, hy + 4, shade(pal.skin[2], -0.35));
+        px(c, hx + s * 3, hy + 4, shade(pal.skin[2], -0.25));
+      }
+    } else {
+      // front view: two eyes with whites, pupils and brows
+      for (const s of [-1, 1]) {
+        const ex = hx + s * 3;
+        rect(c, ex - 1, eyeY, 2, 2, '#fff8ee');
+        px(c, ex - 1 + (s > 0 ? 1 : 0), eyeY + 1, OUTLINE);
+        rect(c, ex - 1, eyeY - 2, 3, 1, browCol);
+        px(c, hx + s * 5, hy + 1, shade(pal.skin[2], -0.15)); // cheek shading
+      }
+      // nose
+      px(c, hx, hy + 1, shade(pal.skin[2], -0.22));
+      px(c, hx, hy + 2, shade(pal.skin[2], -0.12));
+      // mouth
+      if (mouthOpen) {
+        rect(c, hx - 1, hy + 4, 3, 2, OUTLINE);
+        px(c, hx, hy + 5, '#b84a5a');
+      } else {
+        rect(c, hx - 1, hy + 4, 3, 1, shade(pal.skin[2], -0.35));
+      }
+    }
+  } else {
+    // back view: tiny neck shadow
+    px(c, hx, hy + 5, shade(pal.skin[2], -0.2));
+  }
+}
+
+/** Full-detail upright sprite (40x60). anim: idle|run|kick|skill|stun|celebrate */
+function drawUprightBig(c, pal, dirIdx, anim, frame) {
+  const dv = DIR_VECTORS[dirIdx];
+  const fx = dv[0];
+  const fy = dv[1];
+  const side = Math.abs(fx);
+
+  // ---- pose (same maths as the original 28x44 art) ----
+  let bodyBob = 0;
+  let swingA = 0;
+  let swingB = 0;
+  let liftA = 0;
+  let liftB = 0;
+  let kickFrame = -1;
+  let skillFrame = -1;
+  let skillMove = 0;
+  let skillPh = 0;
+  let skillLean = 0;
+  let skillTw = 0;
+  let armsUp = false;
+  let armsOut = false;
+  let mouthOpen = false;
+
+  if (anim === 'idle') {
+    bodyBob = frame === 1 ? 1 : 0;
+  } else if (anim === 'run') {
+    const phase = (frame / 4) * Math.PI * 2;
+    swingA = Math.sin(phase);
+    swingB = -swingA;
+    liftA = Math.max(0, Math.sin(phase + 0.65)) * 2.3;
+    liftB = Math.max(0, Math.sin(phase + 0.65 + Math.PI)) * 2.3;
+    bodyBob = frame === 1 || frame === 3 ? -1 : 0;
+  } else if (anim === 'kick') {
+    kickFrame = frame;
+    bodyBob = frame === 1 ? -1 : frame === 2 ? 0 : 1;
+    mouthOpen = frame === 1;
+  } else if (anim === 'skill') {
+    skillFrame = frame;
+    skillMove = Math.floor(frame / 4);
+    skillPh = frame % 4;
+    mouthOpen = skillMove === 1 || (skillMove === 2 && skillPh === 2) || (skillMove === 3 && skillPh === 2);
+    const dirLean = side > 0.25 ? fx : 1;
+    if (skillMove === 0) {
+      if (skillPh === 0) { skillLean = 1.0 * dirLean; bodyBob = 1; }
+      else if (skillPh === 1) { skillLean = -1.0 * dirLean; bodyBob = 0; }
+      else if (skillPh === 2) { skillLean = 0.8 * dirLean; bodyBob = 1; }
+      else { skillLean = 0; bodyBob = -1; }
+    } else if (skillMove === 1) {
+      if (skillPh === 0) { skillLean = 0.6 * dirLean; skillTw = -1; bodyBob = 1; }
+      else if (skillPh === 1) { skillLean = 0; skillTw = -2; bodyBob = 0; }
+      else if (skillPh === 2) { skillLean = -0.5 * dirLean; skillTw = -2; bodyBob = 1; }
+      else { skillLean = 0; skillTw = 0; bodyBob = -1; }
+    } else if (skillMove === 2) {
+      if (skillPh === 0) { skillLean = -0.9 * dirLean; bodyBob = 1; }
+      else if (skillPh === 1) { skillLean = 0.6 * dirLean; bodyBob = 1; }
+      else if (skillPh === 2) { skillLean = 1.3 * dirLean; bodyBob = -1; }
+      else { skillLean = 0; bodyBob = 0; }
+    } else if (skillMove === 3) {
+      if (skillPh === 0) { skillLean = 1.1 * dirLean; bodyBob = 1; }
+      else if (skillPh === 1) { skillLean = -0.6 * dirLean; bodyBob = 0; }
+      else if (skillPh === 2) { skillLean = -1.2 * dirLean; bodyBob = -1; }
+      else { skillLean = 0.3 * dirLean; bodyBob = 0; }
+    } else if (skillMove === 4) {
+      if (skillPh === 0) { skillLean = 1.3 * dirLean; skillTw = -1; bodyBob = 1; }
+      else if (skillPh === 1) { skillLean = -1.2 * dirLean; bodyBob = 0; }
+      else if (skillPh === 2) { skillLean = -0.9 * dirLean; skillTw = -1; bodyBob = 1; }
+      else { skillLean = 0.5 * dirLean; bodyBob = -1; }
+    } else {
+      if (skillPh === 0) { skillLean = 0; skillTw = -2; bodyBob = 1; }
+      else if (skillPh === 1) { skillLean = 0.5 * dirLean; skillTw = -2; bodyBob = 0; }
+      else if (skillPh === 2) { skillLean = -0.8 * dirLean; skillTw = -1; bodyBob = -1; }
+      else { skillLean = 0.4 * dirLean; skillTw = 0; bodyBob = 0; }
+    }
+  } else if (anim === 'stun') {
+    armsOut = true;
+    bodyBob = 1;
+    mouthOpen = true;
+  } else if (anim === 'celebrate') {
+    armsUp = true;
+    bodyBob = frame === 1 ? -1 : 0;
+    liftA = frame === 1 ? 1.2 : 0;
+    liftB = frame === 1 ? 0.4 : 0;
+    mouthOpen = true;
+  }
+
+  let lean = kickFrame >= 0 ? (kickFrame === 0 ? -0.6 : 0.7) * (side > 0.25 ? fx : 0) : 0;
+  if (skillFrame >= 0) lean = skillLean;
+  const tx = 14 + Math.round(fx * 1.2 + lean);
+  let tw = side > 0.6 ? 7 : side > 0.3 ? 8 : 9;
+  if (skillTw) tw = Math.max(5, tw + skillTw);
+  const x0 = tx - Math.floor(tw / 2);
+  const y0 = 18 + bodyBob;
+
+  const shAy = y0 + 2;
+  const shAx = x0 - 1;
+  const shBx = x0 + tw;
+  let handAx;
+  let handAy;
+  let handBx;
+  let handBy;
+
+  if (armsUp) {
+    const wave = frame === 1 ? 1 : -1;
+    handAx = shAx - 2 + wave;
+    handAy = shAy - 9;
+    handBx = shBx + 2 - wave;
+    handBy = shAy - 9;
+  } else if (armsOut) {
+    handAx = shAx - 4;
+    handAy = shAy + 1;
+    handBx = shBx + 4;
+    handBy = shAy + 1;
+  } else if (skillFrame >= 0) {
+    const dirArm = side > 0.25 ? fx : 1;
+    if (skillMove === 0) {
+      if (skillPh === 0) { handAx = shAx - 4; handAy = shAy + 2; handBx = shBx + 4; handBy = shAy; }
+      else if (skillPh === 1) { handAx = shAx - 5; handAy = shAy - 1; handBx = shBx + 3; handBy = shAy + 3; }
+      else if (skillPh === 2) { handAx = shAx - 3; handAy = shAy + 3; handBx = shBx + 5; handBy = shAy - 1; }
+      else { handAx = shAx - 4; handAy = shAy + 1; handBx = shBx + 4; handBy = shAy + 1; }
+    } else if (skillMove === 1) {
+      if (skillPh === 0) { handAx = shAx - 5; handAy = shAy + 1; handBx = shBx + 5; handBy = shAy + 1; }
+      else if (skillPh === 1) { handAx = tx + 2.5; handAy = shAy + 3; handBx = tx - 2.5; handBy = shAy + 2; }
+      else if (skillPh === 2) { handAx = shAx - 4; handAy = shAy + 3; handBx = shBx + 4; handBy = shAy; }
+      else { handAx = shAx - 4; handAy = shAy + 2; handBx = shBx + 4; handBy = shAy + 2; }
+    } else if (skillMove === 2) {
+      if (skillPh === 0) { handAx = shAx + dirArm; handAy = shAy + 4; handBx = shBx - dirArm; handBy = shAy + 4; }
+      else if (skillPh === 1) { handAx = shAx - 2; handAy = shAy + 4; handBx = shBx + 1; handBy = shAy + 3; }
+      else if (skillPh === 2) { handAx = shAx - 4; handAy = shAy - 4; handBx = shBx + 3; handBy = shAy - 2; }
+      else { handAx = shAx - 2; handAy = shAy - 7; handBx = shBx + 2; handBy = shAy - 7; }
+    } else if (skillMove === 3) {
+      if (skillPh === 0) { handAx = shAx + dirArm; handAy = shAy + 5; handBx = shBx - dirArm; handBy = shAy + 5; }
+      else if (skillPh === 1) { handAx = shAx - dirArm * 1.5; handAy = shAy + 4; handBx = shBx + dirArm * 1.2; handBy = shAy + 4; }
+      else if (skillPh === 2) { handAx = shAx - 4; handAy = shAy - 4; handBx = shBx + 4; handBy = shAy - 5; }
+      else { handAx = shAx - 3; handAy = shAy; handBx = shBx + 3; handBy = shAy - 1; }
+    } else if (skillMove === 4) {
+      if (skillPh === 0) { handAx = shAx - 4; handAy = shAy + 2; handBx = shBx + 3; handBy = shAy + 3; }
+      else if (skillPh === 1) { handAx = shAx - 2; handAy = shAy + 3; handBx = shBx + 2; handBy = shAy + 3; }
+      else if (skillPh === 2) { handAx = shAx - 4; handAy = shAy + 1; handBx = shBx + 4; handBy = shAy + 2; }
+      else { handAx = shAx - 4; handAy = shAy - 2; handBx = shBx + 4; handBy = shAy - 2; }
+    } else {
+      if (skillPh === 0) { handAx = tx - 2; handAy = shAy + 3; handBx = shBx + 4; handBy = shAy + 1; }
+      else if (skillPh === 1) { handAx = shAx - 3; handAy = shAy + 3; handBx = shBx + 3; handBy = shAy + 2; }
+      else if (skillPh === 2) { handAx = shAx - 4; handAy = shAy - 3; handBx = shBx + 3; handBy = shAy - 3; }
+      else { handAx = shAx - 4; handAy = shAy + 1; handBx = shBx + 4; handBy = shAy; }
+    }
+  } else if (kickFrame >= 0) {
+    const dir = side > 0.3 ? fx : 1;
+    const balance = kickFrame === 0 ? -1 : 1;
+    handAx = shAx - dir * balance * 2.8 - (side > 0.3 ? 0 : balance * 3);
+    handAy = shAy + (kickFrame === 1 ? 1 : 3);
+    handBx = shBx + dir * balance * 2.8 + (side > 0.3 ? 0 : balance * 3);
+    handBy = shAy + (kickFrame === 1 ? 2 : 3);
+  } else if (anim === 'run') {
+    const armA = side > 0.3 ? fx * swingB * 2.6 : swingB * 2.1;
+    const armB = side > 0.3 ? fx * swingA * 2.6 : swingA * 2.1;
+    handAx = shAx + armA;
+    handAy = shAy + 5 - Math.abs(swingB) * 0.9;
+    handBx = shBx + armB;
+    handBy = shAy + 5 - Math.abs(swingA) * 0.9;
+  } else {
+    handAx = shAx - 0.4;
+    handAy = shAy + 5;
+    handBx = shBx + 0.4;
+    handBy = shAy + 5;
+  }
+
+  // feet
+  const hipA = tx - (side > 0.6 ? 1.6 : 2.3);
+  const hipB = tx + (side > 0.6 ? 1.6 : 2.3);
+  const hipY = 30 + bodyBob;
+  let footAx = side > 0.55 ? tx - 1.4 : tx - 2.3;
+  let footBx = side > 0.55 ? tx + 1.4 : tx + 2.3;
+  let footAy = 39;
+  let footBy = 39;
+  if (anim === 'run') {
+    if (side > 0.3) {
+      footAx = tx - 0.8 + fx * swingA * 3.0 - (fx > 0 ? 0.5 : -0.5);
+      footBx = tx + 0.8 + fx * swingB * 3.0 + (fx > 0 ? 0.5 : -0.5);
+    } else {
+      footAx = tx - 2.3 + swingA * 0.8;
+      footBx = tx + 2.3 - swingA * 0.8;
+    }
+    footAy = 39 - liftA;
+    footBy = 39 - liftB;
+  } else if (anim === 'kick') {
+    footAx = side > 0.55 ? tx - 1.8 + fx * 0.8 : tx - 2.4;
+    footAy = 39;
+    if (side > 0.3) {
+      const offsets = [-3.4, 4.2, 3.4];
+      const lifts = [1.4, 1.0, 3.2];
+      footBx = tx + 1.2 + fx * offsets[kickFrame];
+      footBy = 39 - lifts[kickFrame];
+    } else {
+      const offsets = [-1, 1.6, 1.2];
+      const lifts = [1.8, 2.8, 4.0];
+      footBx = tx + 2.2 + offsets[kickFrame];
+      footBy = 39 - lifts[kickFrame];
+    }
+  } else if (anim === 'skill') {
+    const cross = side > 0.3 ? fx : 1;
+    const wide = side > 0.55 ? 1.2 : 2.4;
+    if (skillMove === 0) {
+      if (skillPh === 0) { footAx = tx - wide; footAy = 39; footBx = tx + cross * 3.6; footBy = 35.0; }
+      else if (skillPh === 1) { footAx = tx - wide * 0.8; footAy = 39; footBx = tx - cross * 3.8; footBy = 36.4; }
+      else if (skillPh === 2) { footAx = tx + cross * 3.2; footAy = 35.2; footBx = tx - cross * 1.8; footBy = 39; }
+      else { footAx = tx + cross * 0.8; footAy = 39; footBx = tx - cross * 0.8; footBy = 39; }
+    } else if (skillMove === 1) {
+      if (skillPh === 0) { footAx = tx - cross * 2.7; footAy = 39; footBx = tx + cross * 2.7; footBy = 39; }
+      else if (skillPh === 1) { footAx = tx + cross * 2.3; footAy = 36.2; footBx = tx - cross * 0.4; footBy = 39; }
+      else if (skillPh === 2) { footAx = tx + cross * 0.4; footAy = 39; footBx = tx - cross * 2.3; footBy = 36.2; }
+      else { footAx = tx - cross * 1.5; footAy = 39; footBx = tx + cross * 1.5; footBy = 39; }
+    } else if (skillMove === 2) {
+      if (skillPh === 0) { footAx = tx - cross * 3.4; footAy = 37.2; footBx = tx + cross * 0.5; footBy = 39; }
+      else if (skillPh === 1) { footAx = tx - cross * 1.6; footAy = 39; footBx = tx + cross * 1.2; footBy = 39; }
+      else if (skillPh === 2) { footAx = tx - cross * 0.8; footAy = 39; footBx = tx + cross * 4.2; footBy = 31.6; }
+      else { footAx = tx - cross * 0.6; footAy = 39; footBx = tx + cross * 2.8; footBy = 36.8; }
+    } else if (skillMove === 3) {
+      if (skillPh === 0) { footAx = tx - cross * 1.4; footAy = 39; footBx = tx + cross * 1.0; footBy = 39; }
+      else if (skillPh === 1) { footAx = tx - cross * 1.0; footAy = 39; footBx = tx - cross * 2.8; footBy = 37.4; }
+      else if (skillPh === 2) { footAx = tx - cross * 1.2; footAy = 39; footBx = tx + cross * 4.4; footBy = 30.8; }
+      else { footAx = tx - cross * 1.6; footAy = 39; footBx = tx + cross * 2.8; footBy = 37.0; }
+    } else if (skillMove === 4) {
+      if (skillPh === 0) { footAx = tx + cross * 2.6; footAy = 38.6; footBx = tx - cross * 0.6; footBy = 39; }
+      else if (skillPh === 1) { footAx = tx - cross * 2.4; footAy = 37.6; footBx = tx + cross * 0.3; footBy = 39; }
+      else if (skillPh === 2) { footAx = tx + cross * 0.8; footAy = 39; footBx = tx - cross * 3.4; footBy = 37.2; }
+      else { footAx = tx - cross * 1.8; footAy = 38.6; footBx = tx + cross * 2.2; footBy = 39; }
+    } else {
+      if (skillPh === 0) { footAx = tx + cross * 0.6; footAy = 39; footBx = tx - cross * 3.0; footBy = 38.2; }
+      else if (skillPh === 1) { footAx = tx - cross * 3.2; footAy = 38.0; footBx = tx + cross * 1.0; footBy = 39; }
+      else if (skillPh === 2) { footAx = tx - cross * 0.4; footAy = 39; footBx = tx + cross * 3.8; footBy = 32.6; }
+      else { footAx = tx - cross * 1.1; footAy = 39; footBx = tx + cross * 1.3; footBy = 39; }
+    }
+  } else if (anim === 'celebrate') {
+    footAx = tx - 2.7;
+    footBx = tx + 2.7;
+    footAy = 39 - liftA;
+    footBy = 39 - liftB;
+  } else if (anim === 'stun') {
+    footAx = tx - 2.9;
+    footBx = tx + 2.9;
+    footAy = 39;
+    footBy = 39;
+  } else {
+    footAx = side > 0.55 ? tx - 1.3 + fx * 0.6 : tx - 2.3;
+    footBx = side > 0.55 ? tx + 1.3 + fx * 0.6 : tx + 2.3;
+    footAy = 39;
+    footBy = 39;
+  }
+
+  // ---- native painting -----------------------------------------------------
+  const txN = NX(tx);
+  const twN = Math.max(8, Math.round(tw * 1.36) + (skillTw ? skillTw : 0));
+  const topN = Math.round(NY(y0));
+  const torsoH = 14;
+  const x0N = Math.round(txN - twN / 2);
+  const shAyN = Math.round(NY(shAy));
+  const shAxN = Math.round(NX(shAx));
+  const shBxN = Math.round(NX(shBx));
+  const hAx = NX(handAx);
+  const hAy = NY(handAy);
+  const hBx = NX(handBx);
+  const hBy = NY(handBy);
+  const hipNA = NX(hipA);
+  const hipNB = NX(hipB);
+  const hipYN = NY(hipY);
+  const fAx = NX(footAx);
+  const fAy = NY(footAy);
+  const fBx = NX(footBx);
+  const fBy = NY(footBy);
+
+  // 1) far arm
+  drawArmBig(c, shAxN, shAyN, hAx, hAy, pal, true);
+  // 2) legs (far then near)
+  drawLegBig(c, hipNA, hipYN, fAx, fAy, fx, pal, true);
+  drawLegBig(c, hipNB, hipYN, fBx, fBy, fx, pal, false);
+  // 3) torso (before shorts so shorts overlap the shirt hem)
+  drawTorsoBig(c, pal, x0N, topN, twN, torsoH, {
+    fx,
+    fy,
+    side,
+    twNum: pal.number,
+  });
+  // 4) shorts
+  drawShortsBig(c, txN, twN, Math.round(NY(27 + bodyBob)), pal, fx, side);
+  // 5) near arm (drawn over torso)
+  drawArmBig(c, shBxN, shAyN, hBx, hBy, pal, false);
+  // 6) head
+  const headX = tx + Math.round(fx * 0.7);
+  const headY = 13 + bodyBob + (anim === 'stun' ? 1 : 0);
+  let hfx = fx;
+  let hfy = fy;
+  if (skillFrame >= 0 && ((skillMove === 1 && skillPh === 1) || (skillMove === 5 && skillPh === 0))) {
+    hfx = -fx;
+    hfy = -fy;
+  }
+  // tiny boot shadow / contact pixels are baked into the boots themselves
+  drawHeadBig(c, NX(headX), NY(headY), hfx, hfy, pal, { mouthOpen });
+}
+
+/** Horizontal slide / dive art at native 60x40 (feet-first facing right; mirrored for left). */
+function drawHorizontalBig(c, pal, kind, frame) {
+  const isDive = kind === 'dive';
+  const b = frame === 1 ? 1 : 0;
+  // helper for outlines-heavy horizontal limbs
+  const hLimb = (x0, y0, x1, y1, col, w = 4) => limbBig(c, x0, y0, x1, y1, col, w);
+
+  if (!isDive) {
+    // ---- Slide tackle: feet first toward the right, torso/head trailing left ----
+    // trailing arm braced on the ground
+    hLimb(21, 25, 10, 31 - b, pal.kit.primary, 4);
+    px(c, 9, 32 - b, pal.skin[1]);
+    px(c, 8, 32 - b, pal.skin[2]);
+    // legs extended right: thigh skin, long socks with band, boots
+    hLimb(38, 27 - b, 44, 26 - b, pal.skin[1], 4);
+    hLimb(44, 26 - b, 53, 24 - b, pal.kit.socks, 4);
+    rect(c, 45, 25 - b, 2, 4, pal.kit.sockBand);
+    drawBootBig(c, 55, 24 - b, pal, 1, false);
+    hLimb(38, 32, 43, 34, pal.skin[2], 4);
+    hLimb(43, 34, 53, 35, shade(pal.kit.socks, -0.16), 4);
+    rect(c, 44, 33, 2, 4, pal.kit.sockBand);
+    drawBootBig(c, 55, 35, pal, 1, true);
+    // shorts / hips
+    rect(c, 31, 24, 14, 12, OUTLINE);
+    rect(c, 32, 25, 12, 10, pal.kit.shorts);
+    rect(c, 33, 25, 10, 1, shade(pal.kit.shorts, 0.24));
+    rect(c, 33, 34, 10, 1, pal.kit.shortsDark);
+    rect(c, 40, 26, 2, 8, pal.kit.secondary);
+    rect(c, 34, 26, 2, 8, pal.kit.secondary);
+    // torso leaning back
+    rect(c, 16, 19, 17, 14, OUTLINE);
+    rect(c, 17, 20, 15, 12, pal.kit.primary);
+    rect(c, 18, 20, 13, 1, pal.kit.primaryLight);
+    rect(c, 18, 31, 13, 1, pal.kit.primaryDark);
+    rect(c, 17, 24, 15, 2, pal.kit.secondary); // chest band
+    rect(c, 18, 20, 15, 1, pal.kit.secondary); // collar
+    drawTinyNumber(c, pal.number, 25, 24, pal.kit.secondary);
+    // near arm braced back
+    hLimb(19, 25, 12, 31, pal.kit.primary, 4);
+    px(c, 11, 32, pal.skin[1]);
+    px(c, 10, 32, pal.skin[1]);
+    // head
+    drawHeadBig(c, 14, 16, 0.7, 0.7, pal, { mouthOpen: false });
+  } else {
+    // ---- Goalkeeper dive: arms stretched right with big gloves, legs trailing left ----
+    hLimb(19, 27, 9, 32 + b, pal.skin[2], 4);
+    hLimb(9, 32 + b, 5, 34 + b, shade(pal.kit.socks, -0.16), 4);
+    rect(c, 8, 31 + b, 2, 4, pal.kit.sockBand);
+    drawBootBig(c, 4, 35 + b, pal, -1, true);
+    hLimb(19, 31, 13, 35 + b, pal.kit.socks, 4);
+    rect(c, 14, 33 + b, 2, 4, pal.kit.sockBand);
+    drawBootBig(c, 9, 36 + b, pal, -1, false);
+    // shorts
+    rect(c, 16, 24, 14, 12, OUTLINE);
+    rect(c, 17, 25, 12, 10, pal.kit.shorts);
+    rect(c, 18, 25, 10, 1, shade(pal.kit.shorts, 0.24));
+    rect(c, 18, 34, 10, 1, pal.kit.shortsDark);
+    rect(c, 25, 26, 2, 8, pal.kit.secondary);
+    // torso
+    rect(c, 28, 21, 17, 14, OUTLINE);
+    rect(c, 29, 22, 15, 12, pal.kit.primary);
+    rect(c, 30, 22, 13, 1, pal.kit.primaryLight);
+    rect(c, 30, 33, 13, 1, pal.kit.primaryDark);
+    // GK zig-zag + number
+    rect(c, 33, 26, 2, 4, pal.kit.secondary);
+    rect(c, 37, 28, 2, 4, pal.kit.secondary);
+    px(c, 39, 24, pal.kit.secondary);
+    drawTinyNumber(c, pal.number, 37, 24, pal.kit.secondary);
+    // arms reaching right with big white gloves
+    hLimb(43, 24, 52, 20 - b, pal.kit.primary, 4);
+    hLimb(43, 30, 53, 30 + b, pal.kit.primaryDark, 4);
+    for (const [gx, gy] of [[54, 20 - b], [55, 30 + b]]) {
+      rect(c, gx - 3, gy - 3, 7, 7, OUTLINE);
+      rect(c, gx - 2, gy - 2, 5, 5, '#fff8ee');
+      rect(c, gx - 1, gy - 2, 3, 2, '#ffe9c4');
+      px(c, gx + 1, gy + 1, pal.kit.accent);
+    }
+    // head
+    drawHeadBig(c, 43, 18, 0.9, 0.4, pal, { mouthOpen: true });
+  }
+}
+
 // -------------------------------------------------------------------- crowd
 function drawCrowdMember(c, spec, frame) {
   // 18x30 canvas; baseline ~28; barrier covers the lower legs.
@@ -1046,43 +1844,60 @@ export class SpriteBank {
       ['stun', 1],
       ['celebrate', 2],
     ];
-    const W = 28;
-    const H = 44;
+    // Bigger, more detailed native sprites (40x60 upright; 60x40 slide/dive).
+    const W = BIG_W;
+    const H = BIG_H;
     for (const [anim, count] of animSpecs) {
       for (let d = 0; d < dirs; d++) normal[anim][d] = [];
       for (let f = 0; f < count; f++) {
         for (let d = 0; d < dirs; d++) {
           const { c, x } = mkCanvas(W, H);
-          drawUpright(x, pal, d, anim, f);
+          drawUprightBig(x, pal, d, anim, f);
           normal[anim][d][f] = c;
         }
       }
     }
+    const HW = 60;
+    const HH = 40;
     const slide = { right: [], left: [] };
     const dive = { right: [], left: [] };
     for (let f = 0; f < 2; f++) {
       {
-        const { c, x } = mkCanvas(44, 30);
-        drawHorizontal(x, pal, 'slide', f);
+        const { c, x } = mkCanvas(HW, HH);
+        drawHorizontalBig(x, pal, 'slide', f);
         slide.right[f] = c;
-        const b = mkCanvas(44, 30);
-        b.x.translate(44, 0);
+        const b = mkCanvas(HW, HH);
+        b.x.translate(HW, 0);
         b.x.scale(-1, 1);
         b.x.drawImage(c, 0, 0);
         slide.left[f] = b.c;
       }
       {
-        const { c, x } = mkCanvas(44, 30);
-        drawHorizontal(x, pal, 'dive', f);
+        const { c, x } = mkCanvas(HW, HH);
+        drawHorizontalBig(x, pal, 'dive', f);
         dive.right[f] = c;
-        const b = mkCanvas(44, 30);
-        b.x.translate(44, 0);
+        const b = mkCanvas(HW, HH);
+        b.x.translate(HW, 0);
         b.x.scale(-1, 1);
         b.x.drawImage(c, 0, 0);
         dive.left[f] = b.c;
       }
     }
-    return { normal, slide, dive, meta: { normalW: W, normalH: H, normalOx: 14, normalOy: 41, horizW: 44, horizH: 30, horizOx: 22, horizOy: 28 } };
+    return {
+      normal,
+      slide,
+      dive,
+      meta: {
+        normalW: W,
+        normalH: H,
+        normalOx: BIG_OX,
+        normalOy: BIG_OY,
+        horizW: HW,
+        horizH: HH,
+        horizOx: 30,
+        horizOy: 36,
+      },
+    };
   }
 
   _buildCrowdSets() {

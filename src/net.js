@@ -284,6 +284,8 @@ export function buildSnapshot(engine, opts = {}) {
     ct: r2(engine.celebrateTimer),
     ce: r2(engine.crowdExcite),
     cx: r1(engine.camX),
+    zm: r2(engine.camZoom === undefined ? 1 : engine.camZoom),
+    py: r1(engine.camPanY === undefined ? 0 : engine.camPanY),
     ctrl: [engine.controlled[0], engine.controlled[1]],
     map: engine.map,
     diff: engine.difficulty,
@@ -335,6 +337,12 @@ export function applySnapshot(engine, b, a = null, alpha = 1) {
   engine.crowdExcite = b.ce;
   engine.camX = a ? a.cx + (b.cx - a.cx) * t : b.cx;
   engine.camVel = 0;
+  const az = a && a.zm !== undefined ? a.zm : 1;
+  const bz = b.zm !== undefined ? b.zm : 1;
+  const ap = a && a.py !== undefined ? a.py : 0;
+  const bp = b.py !== undefined ? b.py : 0;
+  engine.camZoom = a ? az + (bz - az) * t : bz;
+  engine.camPanY = a ? ap + (bp - ap) * t : bp;
   engine.controlled[0] = b.ctrl[0];
   engine.controlled[1] = b.ctrl[1];
   engine.mode = 'online';

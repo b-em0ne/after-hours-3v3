@@ -33,11 +33,11 @@ export const CONFIG = {
   net: {
     peerjsVersion: '1.5.5', // vendored UMD build: vendor/peerjs-1.5.5.min.js
     protocol: 1, // wire protocol version — both peers must match
-    appVersion: '3.1.0', // shown to the other player + checked on connect
+    appVersion: '3.2.0', // shown to the other player + checked on connect
     // Release build id. MUST be bumped together with version.json, sw.js
     // (APP_VERSION + BUILD_ID) and package.json on every deploy; peers on a
     // different build refuse each other with VERSION MISMATCH. Verified by tests.
-    build: '2026-12-18.1',
+    build: '2026-12-18.2',
     roomPrefix: 'ah3v3-', // PeerJS peer id = roomPrefix + 5-char room code
     codeLength: 5,
     codeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // no look-alikes (no 0/O, 1/I/L)
@@ -75,11 +75,11 @@ export const CONFIG = {
   // Logical-pixel projection of the 3D pitch onto the 640x360 canvas.
   projection: {
     scaleX: 0.625, // logical px per world x unit -> 1024 world units per screen
-    scaleY: 220 / 760, // logical px per world y unit (far touchline -> near)
-    farY: 132, // logical screen y of the far touchline (ground starts here)
-    nearY: 352, // logical screen y of the near touchline
+    scaleY: 234 / 900, // 0.26 logical px per world y unit: the wider 900 pitch spans 234 logical px (far touchline y=118 → near y=352)
+    farY: 118, // logical screen y of the far touchline (ground starts here; backdrop art is squashed to fit above it)
+    nearY: 352, // logical screen y of the near touchline (118 + 900 * 0.26)
     heightScale: 0.42, // logical px of lift per world z unit
-    depthFactor: 0.625 / (220 / 760), // 2.1591: world-y velocity per screen-y speed
+    depthFactor: 0.625 / (234 / 900), // 2.4038: world-y velocity per screen-y speed
     camMinX: -70, // left goal net back is visible at the left camera limit
     camMaxX: 326, // = length - visibleWidth + goalDepth = 1280 - 1024 + 70
     lookAheadTime: 0.24,
@@ -91,10 +91,10 @@ export const CONFIG = {
   },
 
   pitch: {
-    length: 1280, // goal-to-goal distance (2/3 of the old 1920 = 1.25 screens of playable pitch)
-    depth: 760,
-    goalCenterY: 380,
-    goalHalfWidth: 140, // mouth spans y 240..520 (280 world units, 81 logical px)
+    length: 1280, // goal-to-goal distance (depth/length stays 2/3 of the old 1920 = 1.25 screens)
+    depth: 900, // touchline-to-touchline width (was 760): wider up/down the screen, ~+18%
+    goalCenterY: 450,
+    goalHalfWidth: 200, // wider mouth spans y 250..650 (400 world units = 104 logical px, was 280 / 81 px)
     goalHeight: 140, // crossbar height in world z
     goalDepth: 70, // net extends 70 world units behind each goal line
     postRadius: 5,
@@ -102,10 +102,10 @@ export const CONFIG = {
     crossbarRadius: 5,
     ballRadius: 8, // smaller street ball (was 12); sprite is 10x10 logical px
     penaltyBoxDepth: 250,
-    penaltyBoxHalfWidth: 250,
+    penaltyBoxHalfWidth: 305,
     goalAreaDepth: 100,
-    goalAreaHalfWidth: 172,
-    centerCircleRadius: 150,
+    goalAreaHalfWidth: 235,
+    centerCircleRadius: 155,
     penaltySpotDepth: 180,
   },
 
@@ -124,18 +124,19 @@ export const CONFIG = {
     maxSpeed: 1100, // cap on screen-equivalent horizontal speed
     maxVz: 560,
     stopSpeed: 9,
-    trailMinSpeed: 760,
+    trailMinSpeed: 700,
     trailTime: 0.32,
     trailPoints: 10,
   },
 
   player: {
-    runSpeed: 280,
-    sprintMultiplier: 1.26,
-    groundAccel: 2900,
-    groundDecel: 3900,
-    airAccel: 1700, // horizontal control deceleration while stumbling (knocked off feet)
-    airDecel: 650,
+    // Slower, more deliberate pace: no sprint button at all — everyone moves at
+    // one readable speed and the ball is a little calmer too.
+    runSpeed: 200, // world x units/s (≈125 logical px/s on screen; was 280)
+    groundAccel: 2300,
+    groundDecel: 3200,
+    airAccel: 1500, // horizontal control deceleration while stumbling (knocked off feet)
+    airDecel: 600,
     gravity: 1650, // vertical physics for slide-stumble knock-ups
     maxFallSpeed: 820,
 
@@ -162,17 +163,13 @@ export const CONFIG = {
       },
     },
 
-    staminaMax: 100,
-    sprintDrain: 26,
-    sprintRegen: 20,
-    sprintRegenDelay: 0.35,
-    sprintMinStart: 6,
-
-    chargeMoveMultiplier: 0.72,
+    // (Sprint + stamina were removed: there is no sprint key/button anymore.)
+    staminaMax: 100, // kept as a constant legacy field for snapshots/debug
+    chargeMoveMultiplier: 0.8,
     chargeTime: 0.75,
     chargeMin: 0.12,
-    shotMinSpeed: 500,
-    shotMaxSpeed: 1060,
+    shotMinSpeed: 430, // calmer ball than before (was 500..1060)
+    shotMaxSpeed: 930,
     shotPowerCurve: 0.85,
     // Shot loft (vz = base + charge*chargeLift + upness*lift + distance*farLift)
     shotLiftBase: 18,
@@ -186,16 +183,16 @@ export const CONFIG = {
     passAnimTime: 0.16,
 
     // Slide tackle (all distances in logical screen pixels unless noted)
-    slideSpeed: 565,
-    slideDecel: 640,
-    slideDuration: 0.34,
-    slideCooldown: 0.82,
+    slideSpeed: 490,
+    slideDecel: 560,
+    slideDuration: 0.36,
+    slideCooldown: 0.85,
     slideStunTime: 0.56,
-    slideHitPush: 125,
+    slideHitPush: 110,
     slideHitLift: 52,
-    slideHitRadius: 11.5,
+    slideHitRadius: 12.5,
     slideHitMaxZ: 42,
-    slideBallSpeed: 575,
+    slideBallSpeed: 490,
     slideBallLift: 56,
     slideBallRadius: 20,
     slideBallMaxZ: 78,
@@ -216,40 +213,46 @@ export const CONFIG = {
     kickLock: 0.28,
     kickControlCooldown: 0.16,
 
-    // Goalkeeper
-    gkMoveSpeed: 145,
-    gkAccel: 1650,
-    gkCatchRadius: 9, // standing catch reach; keepers dive for anything wider
-    gkDiveCatchRadius: 18, // catching reach while diving (they hold onto these)
+    // Goalkeeper (slower with the calmer game; wide mouth still leaves corners open)
+    gkMoveSpeed: 112,
+    gkAccel: 1350,
+    gkCatchRadius: 8, // standing catch reach; keepers dive for anything wider
+    gkDiveCatchRadius: 17, // catching reach while diving (they hold onto these)
     gkCatchHeight: 136,
     gkHoldTimeAi: 0.85,
     gkHoldTimeHuman: 1.6,
-    gkDiveDuration: 0.38,
-    gkDiveSpeed: 295,
+    gkDiveDuration: 0.42,
+    gkDiveSpeed: 250,
     gkDiveDecelFactor: 0.42, // fraction of gkAccel used to slow a dive
-    gkMaxRushX: 70,
+    gkMaxRushX: 80,
     gkHoldProtectRadius: 30,
     gkFollowDepth: 0.62,
 
     marginX: 22,
-    marginY: 24,
+    marginY: 26,
     gkMarginFromLine: 24,
+
+    // Goal celebration: scoring outfielders run to the wire fence along the
+    // far touchline, then celebrate; camera zooms in on them.
+    celebrationRunSpeed: 1.35, // multiple of runSpeed while sprinting to the fence
+    celebrationZoom: 1.28, // camera zoom during the goal celebration
+    celebrationPanY: 30, // logical px the celebration camera shifts down (towards the far fence)
   },
 
   pass: {
-    travelTimeMin: 0.17,
-    travelTimeMax: 0.5,
-    travelTimeDivisor: 300, // logical px / divisor -> seconds
-    groundSpeedMin: 420,
-    groundSpeedMax: 880,
+    travelTimeMin: 0.19,
+    travelTimeMax: 0.56,
+    travelTimeDivisor: 280, // logical px / divisor -> seconds (slightly calmer passes)
+    groundSpeedMin: 360,
+    groundSpeedMax: 760,
     groundFrictionCompensation: 1.1,
     leadScale: 0.8,
     groundLift: 34,
-    loftedLiftMin: 230,
-    loftedLiftMax: 420,
-    loftedTimeMin: 0.42,
-    loftedTimeMax: 0.72,
-    gkHoldPassSpeed: 620,
+    loftedLiftMin: 220,
+    loftedLiftMax: 400,
+    loftedTimeMin: 0.46,
+    loftedTimeMax: 0.78,
+    gkHoldPassSpeed: 540,
     minDistance: 16, // logical px
     maxDistance: 310,
   },
@@ -307,8 +310,8 @@ export const CONFIG = {
       fwdMin: 367,
       fwdMax: 1033,
       defYCenterPull: 0.38,
-      fwdYOffset: 92,
-      midYSwitch: 135,
+      fwdYOffset: 109, // y offsets scaled with the wider 900 pitch (was 92 on 760)
+      midYSwitch: 160, // (was 135 on 760)
       midYPull: 0.16,
       fwdYPull: 0.22,
       attackPushDef: 20,
