@@ -1,5 +1,7 @@
 # After Hours 3v3 — Street Football
 
+**Play now:** <https://b-em0ne.github.io/after-hours-3v3/> · **Source:** <https://github.com/b-em0ne/after-hours-3v3>
+
 A no-build, browser-playable **3v3 arcade street football** game (three outfield players + a goalkeeper per side) rendered as **2.5D pixel art** from an elevated side camera. Two fictional neighbourhood teams — **CORNER KINGS** (orange / cream / navy) and **NIGHT OWLS** (cyan / purple) — meet on a compact, fenced asphalt pitch across **two selectable backdrops**:
 
 - **DUSK · AFTER HOURS** — the original floodlit night cage under a purple-and-orange dusk sky.

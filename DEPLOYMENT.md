@@ -1,5 +1,7 @@
 # Deploying After Hours 3v3 to GitHub Pages (and testing on two phones)
 
+> **Already deployed:** <https://b-em0ne.github.io/after-hours-3v3/> — repo <https://github.com/b-em0ne/after-hours-3v3>, Pages source `main` / `/ (root)`, custom 404 not used. The steps below document how it was set up and how to repeat it for a fresh repo or rename.
+
 The game is a static, no-build site. GitHub Pages serves it over HTTPS at a **project subpath**:
 
 ```
